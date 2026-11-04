@@ -30,6 +30,10 @@ CTestTestfile.cmake
 _deps
 build*/
 
+## Python caches
+__pycache__/
+*.py[cod]
+
 ## JetBrains IDE artifacts
 .idea
 cmake-build-*

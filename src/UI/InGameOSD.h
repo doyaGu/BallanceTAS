@@ -8,7 +8,6 @@
 #include <BML/Bui.h>
 
 class TASEngine;
-struct PhysicsObject;
 
 /**
  * @enum OSDPanel
@@ -68,7 +67,6 @@ private:
     void UpdateBall();
     void UpdateInputHistory();
     int ReadGameKeys() const;
-    PhysicsObject *GetBallPhysicsObject() const;
 
     TASEngine *m_Engine;
 

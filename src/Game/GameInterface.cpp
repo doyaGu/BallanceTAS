@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "LevelNames.h"
+#include "PhysicsRTStateApi.h"
 
 #include "Logger.h"
 #include "BallanceTAS.h"
@@ -108,6 +109,12 @@ void GameInterface::ResetPhysicsTime() {
 }
 
 void GameInterface::ResetPhysicsTime(float deltaTimeMs) {
+    if (auto *api = GetPhysicsStateApi()) {
+        api->reset_time(m_IpionManager, deltaTimeMs);
+        if (m_TimeManager) m_TimeManager->SetLastDeltaTime(deltaTimeMs);
+        return;
+    }
+
     // Reset physics time in order to sync with TAS records
     // IVP_Environment
     auto *env = m_IpionManager->GetEnvironment();
@@ -144,6 +151,10 @@ void GameInterface::ResetPhysicsTime(float deltaTimeMs) {
 
 PhysicsDeterminism::PhysicsLevelBaseline GameInterface::CapturePhysicsLevelBaseline() const {
     PhysicsDeterminism::PhysicsLevelBaseline baseline;
+    if (auto *api = GetPhysicsStateApi()) {
+        api->read_baseline(m_IpionManager, &baseline.timeFactor, &baseline.nextMovementCheck, &baseline.randomSeed);
+        return baseline;
+    }
     baseline.timeFactor = m_IpionManager->GetPhysicsTimeFactor();
     if (auto *env = m_IpionManager->GetEnvironment()) {
         baseline.nextMovementCheck = env->next_movement_check;
@@ -227,6 +238,11 @@ void GameInterface::TurnOffNavigation(bool ballNav, bool camNav) {
 }
 
 void GameInterface::RestorePhysicsLevelBaseline(const PhysicsDeterminism::PhysicsLevelBaseline &baseline) {
+    if (auto *api = GetPhysicsStateApi()) {
+        api->restore_baseline(m_IpionManager, baseline.timeFactor, baseline.nextMovementCheck, baseline.randomSeed);
+        return;
+    }
+
     m_IpionManager->SetPhysicsTimeFactor(baseline.timeFactor);
     if (auto *env = m_IpionManager->GetEnvironment()) {
         env->next_movement_check = baseline.nextMovementCheck;
@@ -235,6 +251,11 @@ void GameInterface::RestorePhysicsLevelBaseline(const PhysicsDeterminism::Physic
 }
 
 void GameInterface::SetPhysicsTimeFactor(float factor) {
+    if (auto *api = GetPhysicsStateApi()) {
+        api->set_time_factor(m_IpionManager, factor * 0.001f);
+        return;
+    }
+
     // Reset physics time factor in case it was changed
     m_IpionManager->SetPhysicsTimeFactor(factor * 0.001f);
 }
@@ -337,28 +358,42 @@ VxQuaternion GameInterface::GetRotation(CK3dEntity *obj) const {
 }
 
 VxVector GameInterface::GetVelocity(CK3dEntity *obj) const {
-    if (!obj || !m_IpionManager) return VxVector(0, 0, 0);
-
-    PhysicsObject *physObj = m_IpionManager->GetPhysicsObject(obj);
-    if (!physObj) return VxVector(0, 0, 0);
-
-    VxVector vel;
-    physObj->GetVelocity(&vel, nullptr);
-    return vel;
+    VxVector velocity(0, 0, 0);
+    ReadPhysicsState(obj, nullptr, &velocity, nullptr);
+    return velocity;
 }
 
 VxVector GameInterface::GetAngularVelocity(CK3dEntity *obj) const {
-    if (!obj || !m_IpionManager) return VxVector(0, 0, 0);
+    VxVector angularVelocity(0, 0, 0);
+    ReadPhysicsState(obj, nullptr, nullptr, &angularVelocity);
+    return angularVelocity;
+}
 
-    PhysicsObject *physObj = m_IpionManager->GetPhysicsObject(obj);
-    if (!physObj) return VxVector(0, 0, 0);
+bool GameInterface::ReadPhysicsState(CK3dEntity *obj, VxVector *position, VxVector *velocity,
+                                     VxVector *angularVelocity) const {
+    if (!obj || !m_IpionManager) return false;
+    if (const auto *api = GetPhysicsStateApi()) {
+        if (!api->read_velocity(m_IpionManager, obj, velocity ? &velocity->x : nullptr,
+                                angularVelocity ? &angularVelocity->x : nullptr)) return false;
+        if (position) *position = GetPosition(obj);
+        return true;
+    }
 
-    VxVector angVel;
-    physObj->GetVelocity(nullptr, &angVel);
-    return angVel;
+    auto *object = GetPhysicsObject(obj);
+    if (!object) return false;
+    if (position) {
+        VxVector angles;
+        object->GetPosition(position, &angles);
+    }
+    object->GetVelocity(velocity, angularVelocity);
+    return true;
 }
 
 bool GameInterface::IsSleeping(CK3dEntity *obj) const {
+    if (auto *api = GetPhysicsStateApi()) {
+        return obj && m_IpionManager && api->is_sleeping(m_IpionManager, obj);
+    }
+
     if (!obj || !m_IpionManager) return false;
 
     // This requires access to the underlying physics object.

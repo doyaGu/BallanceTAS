@@ -184,6 +184,10 @@ public:
      */
     VxVector GetAngularVelocity(CK3dEntity *obj) const override;
 
+    /// Read requested fields, returning false when the entity is not physical.
+    bool ReadPhysicsState(CK3dEntity *obj, VxVector *position, VxVector *velocity,
+                          VxVector *angularVelocity) const;
+
     /**
      * @brief Checks if a physics object is in a sleeping state.
      * @param obj A pointer to the CK3dEntity.

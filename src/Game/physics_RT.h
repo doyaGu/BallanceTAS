@@ -97,6 +97,9 @@ void p_free(void *data);
 // RANDOM NUMBER FUNCTIONS
 // ============================================================================
 
+struct PhysicsRTStateApi;
+const PhysicsRTStateApi *GetPhysicsStateApi();
+
 void ivp_srand(int seed);
 int ivp_srand_read();
 float ivp_rand();

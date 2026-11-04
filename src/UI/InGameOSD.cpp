@@ -151,14 +151,12 @@ void InGameOSD::UpdateFrame() {
 
 void InGameOSD::UpdateBall() {
     m_Ball.valid = false;
-    PhysicsObject *ball = GetBallPhysicsObject();
-    if (!ball) {
+    auto *game = m_Engine->GetGameInterface();
+    auto *ball = game ? game->GetActiveBall() : nullptr;
+    if (!game || !game->ReadPhysicsState(ball, &m_Ball.position, &m_Ball.velocity, &m_Ball.angularVelocity)) {
         m_PreviousVelocity.reset();
         return;
     }
-    VxVector angles;
-    ball->GetPosition(&m_Ball.position, &angles);
-    ball->GetVelocity(&m_Ball.velocity, &m_Ball.angularVelocity);
     m_Ball.valid = true;
     m_Ball.hasDelta = m_PreviousVelocity.has_value();
     if (m_Ball.hasDelta) {
@@ -192,12 +190,6 @@ int InGameOSD::ReadGameKeys() const {
         }
     }
     return mask;
-}
-
-PhysicsObject *InGameOSD::GetBallPhysicsObject() const {
-    GameInterface *game = m_Engine->GetGameInterface();
-    CK3dEntity *ball = game ? game->GetActiveBall() : nullptr;
-    return ball ? game->GetPhysicsObject(ball) : nullptr;
 }
 
 // --- Panels ---

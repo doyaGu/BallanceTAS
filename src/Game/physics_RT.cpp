@@ -1,4 +1,5 @@
 #include "physics_RT.h"
+#include "PhysicsRTStateApi.h"
 
 // ============================================================================
 // WINDOWS HEADERS AND CONFIGURATION
@@ -66,6 +67,9 @@ static int (*qh_rand_ptr)() = nullptr;
 static void *(*p_malloc_ptr)(unsigned int size);
 static void (*p_free_ptr)(void *data);
 static bool g_PhysicsAddressesInitialized = false;
+static const PhysicsRTStateApi *g_StateApi = nullptr;
+
+const PhysicsRTStateApi *GetPhysicsStateApi() { return g_StateApi; }
 
 // ============================================================================
 // ADDRESS INITIALIZATION
@@ -79,6 +83,21 @@ void InitPhysicsAddresses() {
     HMODULE hModule = ::GetModuleHandleA("physics_RT.dll");
     if (!hModule) {
         throw std::runtime_error("physics_RT.dll is not loaded");
+    }
+
+    // Managers and IVP objects from a rebuilt runtime do not use retail layouts.
+    auto query = reinterpret_cast<PhysicsRTGetStateApi>(::GetProcAddress(hModule, "PhysicsRT_GetStateApi"));
+    if (query) {
+        const auto *api = query(1);
+        if (!api || api->version != 1 || api->size < sizeof(PhysicsRTStateApi) ||
+            !api->reset_time || !api->read_baseline || !api->restore_baseline ||
+            !api->set_time_factor || !api->read_velocity || !api->is_sleeping ||
+            !api->set_seed || !api->read_seed || !api->random) {
+            throw std::runtime_error("incompatible physics state interface");
+        }
+        g_StateApi = api;
+        g_PhysicsAddressesInitialized = true;
+        return;
     }
 
     MODULEINFO moduleInfo;
@@ -134,6 +153,10 @@ void p_free(void *data) {
 // ============================================================================
 
 void ivp_srand(int seed) {
+    if (g_StateApi) {
+        g_StateApi->set_seed(seed);
+        return;
+    }
     assert(IVP_RAND_SEED && "InitPhysicsAddresses() must be called before ivp_srand");
     if (!IVP_RAND_SEED) {
         return;
@@ -143,6 +166,7 @@ void ivp_srand(int seed) {
 }
 
 int ivp_srand_read() {
+    if (g_StateApi) return g_StateApi->read_seed();
     assert(IVP_RAND_SEED && "InitPhysicsAddresses() must be called before ivp_srand_read");
     if (!IVP_RAND_SEED) {
         return 1;
@@ -151,6 +175,7 @@ int ivp_srand_read() {
 }
 
 float ivp_rand() {
+    if (g_StateApi) return g_StateApi->random();
     assert(ivp_rand_ptr && "InitPhysicsAddresses() must be called before ivp_rand");
     if (!ivp_rand_ptr) {
         return 0.0f;
@@ -509,7 +534,8 @@ bool PhysicsObject::IsStatic() const {
 // ============================================================================
 
 PhysicsObject *CKIpionManager::GetPhysicsObject(CK3dEntity *entity) {
-    if (!entity)
+    // Raw retail PhysicsObject access is unavailable through the state interface.
+    if (!entity || g_StateApi)
         return nullptr;
     return CP_CALL_METHOD_PTR(this, CP_METHOD_PTR_NAME(CKIpionManager, get_physics_object_internal), entity, 0);
 }

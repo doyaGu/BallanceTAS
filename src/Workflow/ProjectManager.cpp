@@ -26,7 +26,7 @@ ProjectManager::ProjectManager(TASEngine *engine) : m_Engine(engine) {
     m_TASRootPath = m_Engine->GetPath();
 
     // Create temp directory for zip extractions
-    m_TempDir = m_TASRootPath + "temp\\";
+    m_TempDir = (fs::path(m_TASRootPath) / "temp").string();
 
     // Ensure the directories exist.
     if (!fs::exists(m_TASRootPath)) {
@@ -120,7 +120,7 @@ void ProjectManager::RefreshProjects() {
             if (entry.is_directory()) {
                 // Traditional directory-based script project
                 std::string projectPath = NormalizePath(entry.path().string());
-                std::string manifestPath = projectPath + "\\manifest.lua";
+                std::string manifestPath = (fs::path(projectPath) / "manifest.lua").string();
                 if (fs::exists(manifestPath) && ValidateProjectStructure(projectPath) &&
                     !reuse(projectPath, stamp)) {
                     add(LoadDirectoryProject(projectPath), stamp);
@@ -247,7 +247,7 @@ TASProject *ProjectManager::ResolveLaunchTarget(const std::string &target, std::
 }
 
 std::unique_ptr<TASProject> ProjectManager::LoadDirectoryProject(const std::string &projectPath) {
-    std::string manifestPath = projectPath + "\\manifest.lua";
+    std::string manifestPath = (fs::path(projectPath) / "manifest.lua").string();
     tas::lua::LuaValue manifest_table = ParseManifestFile(manifestPath);
 
     if (!manifest_table.IsTable()) {
@@ -270,8 +270,8 @@ std::unique_ptr<TASProject> ProjectManager::LoadZipProject(const std::string &zi
     }
 
     // Create temporary file for manifest
-    std::string tempManifest = m_TempDir + "temp_manifest_" + std::to_string(
-        std::chrono::steady_clock::now().time_since_epoch().count()) + ".lua";
+    std::string tempManifest = (fs::path(m_TempDir) / ("temp_manifest_" + std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count()) + ".lua")).string();
 
     try {
         std::ofstream tempFile(tempManifest);
@@ -438,8 +438,7 @@ bool ProjectManager::ExtractZipProject(const std::string &zipPath, const std::st
         }
 
         std::string normalizedEntryName = NormalizePath(entryName);
-        std::string outputPath = tempDir;
-        outputPath.append("\\").append(normalizedEntryName);
+        std::string outputPath = (fs::path(tempDir) / normalizedEntryName).string();
 
         // Create parent directories if needed
         fs::path outputFilePath(outputPath);
@@ -650,12 +649,12 @@ std::string ProjectManager::CreateTempDirectory(const std::string &baseName) {
     auto timestamp = now.time_since_epoch().count();
 
     std::string tempDirName = baseName + "_" + std::to_string(timestamp);
-    std::string tempDirPath = m_TempDir + tempDirName;
+    std::string tempDirPath = (fs::path(m_TempDir) / tempDirName).string();
 
     // Ensure uniqueness
     int counter = 0;
     while (fs::exists(tempDirPath) && counter < 1000) {
-        tempDirPath = m_TempDir + tempDirName + "_" + std::to_string(counter);
+        tempDirPath = (fs::path(m_TempDir) / (tempDirName + "_" + std::to_string(counter))).string();
         counter++;
     }
 
@@ -753,8 +752,8 @@ bool ProjectManager::ValidateProjectStructure(const std::string &projectPath) {
     }
 
     // Check for required files
-    std::string manifestPath = projectPath + "\\manifest.lua";
-    std::string mainScriptPath = projectPath + "\\main.lua";
+    std::string manifestPath = (fs::path(projectPath) / "manifest.lua").string();
+    std::string mainScriptPath = (fs::path(projectPath) / "main.lua").string();
 
     return fs::exists(manifestPath) && fs::exists(mainScriptPath) &&
         fs::is_regular_file(manifestPath) && fs::is_regular_file(mainScriptPath);

@@ -57,7 +57,7 @@ struct SavestateData {
  */
 class SavestateManager {
 public:
-    explicit SavestateManager(ServiceProvider &services);
+    SavestateManager(ServiceProvider &services, const std::string &directory);
 
     ~SavestateManager() = default;
 

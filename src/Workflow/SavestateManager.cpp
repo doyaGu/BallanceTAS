@@ -14,7 +14,6 @@
 #include "IGameQuery.h"
 #include "SavestateManager.h"
 #include "ServiceContainer.h"
-#include "TASConstants.h"
 #include "physics_RT.h"
 
 namespace fs = std::filesystem;
@@ -179,11 +178,10 @@ Result<SavestateData> SavestateData::FromJson(const std::string &json) {
 // SavestateManager Implementation
 // ============================================================================
 
-SavestateManager::SavestateManager(ServiceProvider &services)
+SavestateManager::SavestateManager(ServiceProvider &services, const std::string &directory)
     : m_Services(services),
-      m_CacheValid(false) {
-    // Keep runtime data under ModLoader\TAS; do not create a separate BallanceTAS directory.
-    m_SavestatesDir = TASConstants::DefaultBasePath;
+      m_CacheValid(false),
+      m_SavestatesDir(directory) {
 
     // Create directory if it doesn't exist
     try {

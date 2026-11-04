@@ -1,9 +1,9 @@
 #include "ScriptContext.h"
 
 #include <algorithm>
+#include <filesystem>
 
 #include "Logger.h"
-#include "TASConstants.h"
 #include "TASEngine.h"
 #include "TASProject.h"
 #include "LuaScheduler.h"
@@ -122,9 +122,8 @@ bool ScriptContext::Initialize() {
         // 5. Register Lua APIs and configure script resolution for this context.
         LuaApi::Register(this);
         lua_State *state = m_LuaState.Get();
-        AddLuaPath(state, TASConstants::DefaultBasePath);
-        std::string luaSubPath = std::string(TASConstants::DefaultBasePath) + "lua";
-        AddLuaPath(state, luaSubPath);
+        AddLuaPath(state, m_Engine->GetPath());
+        AddLuaPath(state, (std::filesystem::path(m_Engine->GetPath()) / "lua").string());
 
         // 6. Set default GC mode (Generational for TAS workloads)
         SetGCMode(LuaGCMode::Generational);

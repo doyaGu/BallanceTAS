@@ -113,8 +113,7 @@ void StartupProjectManager::ScheduleLevel(int projectLevel) {
         }
     }
     if (m_LevelToLoad != 0 && m_PendingStep == PendingStep::None) {
-        m_PendingStep = PendingStep::LoadLevel;
-        m_PendingFrames = 0;
+        BeginLevelLoad();
     }
 }
 
@@ -158,8 +157,7 @@ void StartupProjectManager::TickArm() {
         if (m_LevelToLoad != 0) {
             Log::Info("Startup project '%s' armed; entering %s.", m_ReplayProjectName.c_str(),
                       LevelNames::ToKey(m_LevelToLoad).c_str());
-            m_PendingStep = PendingStep::LoadLevel;
-            m_PendingFrames = 0;
+            BeginLevelLoad();
         } else {
             Log::Info("Startup project '%s' armed; it plays when you start a level.", m_ReplayProjectName.c_str());
             m_PendingStep = PendingStep::None;
@@ -170,9 +168,13 @@ void StartupProjectManager::TickArm() {
     }
 }
 
-// The menu becomes usable a few frames after the game reaches it, so keep trying.
+void StartupProjectManager::BeginLevelLoad() {
+    m_PendingStep = PendingStep::LoadLevel;
+    m_LoadDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+}
+
+// Allow the opening sequence to finish even when rendering is unlocked.
 void StartupProjectManager::TickLoadLevel() {
-    constexpr int kMaxFrames = 20 * 60;
     GameInterface *game = m_Engine->GetGameInterface();
     if (!game || game->IsIngame()) {
         // No game, or the player got there first.
@@ -185,7 +187,7 @@ void StartupProjectManager::TickLoadLevel() {
         m_PendingStep = PendingStep::None;
         return;
     }
-    if (++m_PendingFrames >= kMaxFrames) {
+    if (std::chrono::steady_clock::now() >= m_LoadDeadline) {
         Log::Warn("Startup: could not enter %s: %s", LevelNames::ToKey(m_LevelToLoad).c_str(), reason.c_str());
         m_PendingStep = PendingStep::None;
     }

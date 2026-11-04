@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -175,6 +176,7 @@ private:
     void ScheduleLevel(int projectLevel);
     void TickArm();
     void TickLoadLevel();
+    void BeginLevelLoad();
 
     enum class PendingStep { None, Arm, WaitArmed, LoadLevel };
     PendingStep m_PendingStep = PendingStep::None;
@@ -182,6 +184,7 @@ private:
     std::string m_ReplayProjectName;
     int m_LevelToLoad = 0;
     int m_PendingFrames = 0;
+    std::chrono::steady_clock::time_point m_LoadDeadline;
 
     TASEngine *m_Engine;
     std::unique_ptr<TASProject> m_StartupProject;

@@ -77,6 +77,11 @@ Run the native regression suite from the configured build directory:
 ctest --test-dir build -C Release --output-on-failure
 ```
 
+For complete replay comparisons using an installation's existing Player, see
+[installed-game verification](tools/physics-verification/README.md). The workflow
+compares original repetitions before a rebuilt physics DLL, and includes an
+optional ordinary-debris probe. Generated traces and reports stay under `build`.
+
 The dedicated real-game harness uses the harness-enabled BallancePlayer to run
 without dialogs, exchange versioned JSON request/results with BallanceTAS, enforce
 both tick and wall-clock timeouts, return the test result as the process exit code,
@@ -105,6 +110,21 @@ The legacy log-driven runner remains useful for two-run validation comparison;
 2. Place the compiled `BallanceTAS.bmodp` in the BML plugins directory
 3. Launch Ballance game
 4. Access TAS functionality through the available interfaces
+
+### Playback and recording behavior
+
+Recorded frames use the live game delta, including variable-duration frames.
+Transformation debris is suppressed while a TAS is armed or running and restored
+for ordinary play when the session ends or the framework is disabled.
+
+`TAS.PreserveLevelHistory` defaults to off: TAS level loads restore the first-load
+physics baseline. Enable it for later loads that should inherit prior play in
+the same process. The setting is captured at load start and does not change an
+active simulation or recover initialization state missing from a recording.
+
+Rebuilt physics runtimes can provide the versioned `PhysicsRT_GetStateApi`
+interface for time, baseline, velocity, sleep and RNG access. Raw `PhysicsObject`
+bindings remain specific to the original runtime.
 
 ## Quick Start
 

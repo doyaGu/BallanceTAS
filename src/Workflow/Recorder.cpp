@@ -223,6 +223,11 @@ void Recorder::Tick(size_t currentTick, const unsigned char *keyboardState) {
         FrameData frame;
         frame.frameIndex = currentTick;
         frame.deltaTime = m_DeltaTime;
+        if (const auto *game = m_Engine->GetGameInterface()) {
+            if (auto *time = game->GetTimeManager()) {
+                frame.deltaTime = time->GetLastDeltaTime();
+            }
+        }
         frame.inputState = CaptureRealInput(keyboardState);
 
         // Capture physics data

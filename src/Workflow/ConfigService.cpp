@@ -52,6 +52,13 @@ void ConfigService::RegisterProperties(IConfig *config) {
                               "so it plays again the next time a level loads.");
     m_AutoRestart->SetDefaultBoolean(true);
 
+    m_PreserveLevelHistory = config->GetProperty("TAS", "PreserveLevelHistory");
+    m_PreserveLevelHistory->SetComment(
+        "Keep the previous level's physics state on future TAS loads. Enable for recordings made "
+        "after earlier play in the same process; disable to restore the first-load baseline. "
+        "This does not recover initialization state absent from a recording.");
+    m_PreserveLevelHistory->SetDefaultBoolean(false);
+
     m_SkipRenderUntilFrame = config->GetProperty("TAS", "SkipRenderUntilFrame");
     m_SkipRenderUntilFrame->SetComment("During playback, skip rendering until this playback frame to get there "
                                        "faster (0 renders every frame).");
@@ -141,7 +148,8 @@ void ConfigService::RegisterProperties(IConfig *config) {
 void ConfigService::OnPropertyChanged(const char *category, const char *key, IProperty *prop) {
     if (!m_EventBus) return;
 
-    if (prop == m_Enabled || prop == m_Validation || prop == m_AutoRestart || prop == m_SkipRenderUntilFrame ||
+    if (prop == m_Enabled || prop == m_Validation || prop == m_AutoRestart || prop == m_PreserveLevelHistory ||
+        prop == m_SkipRenderUntilFrame ||
         prop == m_StopOnFinish || prop == m_StopKey || prop == m_RecordingMaxFrames ||
         prop == m_StartupScriptEnabled || prop == m_StartupScriptProject || prop == m_StartupLevel ||
         prop == m_AutoLoadStartupScript || prop == m_ShowOSD ||

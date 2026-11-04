@@ -146,6 +146,7 @@ void BallanceTAS::OnModifyConfig(const char *category, const char *key, IPropert
         if (m_Engine) {
             m_Engine->SetValidationEnabled(m_ConfigService.IsValidation());
             m_Engine->SetAutoRestartEnabled(m_ConfigService.IsAutoRestart());
+            m_Engine->SetPreserveLevelHistory(m_ConfigService.PreserveLevelHistory());
         }
     } else if (std::string_view(category) == "Recording") {
         if (auto *recorder = m_Engine ? m_Engine->GetServiceProvider().Resolve<Recorder>() : nullptr) {
@@ -336,6 +337,7 @@ bool BallanceTAS::Initialize() {
         PollProjects();
         m_Engine->SetValidationEnabled(m_ConfigService.IsValidation());
         m_Engine->SetAutoRestartEnabled(m_ConfigService.IsAutoRestart());
+        m_Engine->SetPreserveLevelHistory(m_ConfigService.PreserveLevelHistory());
         const bool hostRequested = PlayerHostBridge::IsRequested();
         const bool harnessRequested = !hostRequested && HarnessRuntime::IsRequested();
         if (!hostRequested && !harnessRequested) {

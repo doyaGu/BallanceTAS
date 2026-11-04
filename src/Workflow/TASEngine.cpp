@@ -137,7 +137,8 @@ void TASEngine::Start() {
 
     const float deterministicDeltaTime = ResolveLevelLoadPhysicsDeltaTime();
     const bool tasActive = LevelLoadRunsTAS();
-    AddTimer(1ul, [this, deterministicDeltaTime, tasActive]() {
+    const bool preserveHistory = m_PreserveLevelHistory;
+    AddTimer(1ul, [this, deterministicDeltaTime, tasActive, preserveHistory]() {
         if (m_GameInterface) {
             if (deterministicDeltaTime > 0.0f) {
                 Log::Info("Resetting physics time with TAS delta %.6f ms.", deterministicDeltaTime);
@@ -154,10 +155,15 @@ void TASEngine::Start() {
                           current.timeFactor, current.nextMovementCheck, current.randomSeed);
             }
             if (tasActive) {
-                const auto &baseline = *m_PhysicsLevelBaseline;
-                Log::Info("Restoring physics level baseline (was time factor %g, next_movement_check %d, seed %d).",
-                          current.timeFactor, current.nextMovementCheck, current.randomSeed);
-                m_GameInterface->RestorePhysicsLevelBaseline(baseline);
+                if (preserveHistory) {
+                    Log::Info("Keeping inherited physics state: time factor %g, next_movement_check %d, seed %d.",
+                              current.timeFactor, current.nextMovementCheck, current.randomSeed);
+                } else {
+                    const auto &baseline = *m_PhysicsLevelBaseline;
+                    Log::Info("Restoring physics level baseline (was time factor %g, next_movement_check %d, seed %d).",
+                              current.timeFactor, current.nextMovementCheck, current.randomSeed);
+                    m_GameInterface->RestorePhysicsLevelBaseline(baseline);
+                }
             }
         }
     });

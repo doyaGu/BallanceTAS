@@ -5,6 +5,7 @@
 #include <BML/BMLAll.h>
 
 #include "ConfigService.h"
+#include "ExplosionPolicy.h"
 #include "HookManager.h"
 
 // Forward-declare the core engine to avoid including its full header here.
@@ -230,4 +231,5 @@ private:
 
     // Owns all BML IProperty* config registrations.
     ConfigService m_ConfigService;
+    ExplosionPolicy m_ExplosionPolicy;
 };

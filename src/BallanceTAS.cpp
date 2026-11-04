@@ -107,6 +107,7 @@ void BallanceTAS::OnLoad() {
 }
 
 void BallanceTAS::OnUnload() {
+    m_ExplosionPolicy.Forget();
     // Shutdown framework
     Shutdown();
 
@@ -186,14 +187,8 @@ void BallanceTAS::OnLoadObject(const char *filename, CKBOOL isMap, const char *m
 }
 
 void BallanceTAS::OnLoadScript(const char *filename, CKBehavior *script) {
+    m_ExplosionPolicy.Register(script);
     if (m_Initialized && m_Engine) {
-        if (!strcmp(script->GetName(), "Ball_Explosion_Wood")
-            || !strcmp(script->GetName(), "Ball_Explosion_Paper")
-            || !strcmp(script->GetName(), "Ball_Explosion_Stone")) {
-            CKBehavior *beh = ScriptHelper::FindFirstBB(script, "Set Position");
-            ScriptHelper::DeleteBB(script, beh);
-        }
-
         if (!strcmp(script->GetName(), "Gameplay_Ingame")) {
             for (int i = 0; i < script->GetLocalParameterCount(); ++i) {
                 CKParameter *param = script->GetLocalParameter(i);
@@ -415,6 +410,7 @@ bool BallanceTAS::Initialize() {
 }
 
 void BallanceTAS::Shutdown() {
+    m_ExplosionPolicy.Apply(m_BML->GetCKContext(), false);
     if (!m_Initialized) return;
 
     Log::Info("Shutting down BallanceTAS framework...");
@@ -484,14 +480,16 @@ void BallanceTAS::OnMenuStart() {
 
 void BallanceTAS::OnProcess() {
     if (m_Initialized && m_Engine && m_UIManager) {
+        const bool tasActive = m_Engine->IsPlaying() || m_Engine->IsPendingPlay() ||
+            m_Engine->IsRecording() || m_Engine->IsPendingRecord() ||
+            m_Engine->IsTranslating() || m_Engine->IsPendingTranslate() ||
+            (m_Engine->IsPaused() && m_Engine->GetPlaybackType() != PlaybackType::None);
+        m_ExplosionPolicy.Apply(m_BML->GetCKContext(), tasActive);
         OnMenuStart();
         m_Engine->TickLevelReload();
 
         m_Engine->IncrementCurrentTick();
-        PhysicsDeterminism::SetFpuMonitoring(
-            m_Engine->IsPlaying() || m_Engine->IsPendingPlay() ||
-            m_Engine->IsRecording() || m_Engine->IsPendingRecord() ||
-            m_Engine->IsTranslating() || m_Engine->IsPendingTranslate());
+        PhysicsDeterminism::SetFpuMonitoring(tasActive);
         if (!m_Engine->DrivesScriptContexts()) {
             if (auto *contexts = m_Engine->GetServiceProvider().Resolve<ScriptContextManager>()) {
                 contexts->TickAll();
@@ -609,6 +607,7 @@ void BallanceTAS::OnPreLoadLevel() {
         m_GameInterface->StopLeftoverBallNavigation();
     }
     if (m_Initialized && m_Engine && !m_Engine->IsShuttingDown()) {
+        m_ExplosionPolicy.Apply(m_BML->GetCKContext(), m_Engine->LevelLoadRunsTAS());
         m_Engine->GetGameInterface()->SetLevelCompleted(false);
         if (m_Engine->LevelLoadRunsTAS()) {
             // Before the level's own loading scripts start, so a TAS level load takes the

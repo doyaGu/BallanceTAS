@@ -75,6 +75,7 @@ set_target_properties(tas_lua_runtime PROPERTIES FOLDER "TAS/Modules")
 if(BUILD_MOD)
 add_library(tas_game STATIC
         Game/GameInterface.h        Game/GameInterface.cpp
+        Game/ExplosionPolicy.h      Game/ExplosionPolicy.cpp
         Game/IGameControl.h
         Game/IGameQuery.h
         Game/IInputAccess.h

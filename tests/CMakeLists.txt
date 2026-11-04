@@ -14,6 +14,12 @@
 # CTest is enabled from the top-level CMakeLists.txt
 
 include(FetchContent)
+
+if(BUILD_MOD)
+    add_library(ExplosionPolicyProbe MODULE EXCLUDE_FROM_ALL integration/ExplosionPolicyProbe.cpp)
+    target_link_libraries(ExplosionPolicyProbe PRIVATE tas_game)
+    set_target_properties(ExplosionPolicyProbe PROPERTIES PREFIX "" SUFFIX ".bmodp")
+endif()
 FetchContent_Declare(
         googletest
         GIT_REPOSITORY https://github.com/google/googletest.git

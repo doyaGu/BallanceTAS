@@ -39,6 +39,11 @@ process before measurement; `-InheritPhysicsBaseline` enables
 `TAS.PreserveLevelHistory` for that run. These options select a different initial
 state and cannot turn an unfinished original recording into a qualified result.
 
+`-WarmupRecord <path>` selects a different recording for the pre-runs, with its
+level derived from its filename. Supply it in `-RecordInventoryPaths` when using
+an explicit inventory. Results include the warmup finish frames (`-1` for a
+non-finish), so a completed prior run can be distinguished from a failed one.
+
 A `STOP` file in the artifact directory requests termination and restoration.
 After an interrupted shell, close its Player before resuming restoration:
 

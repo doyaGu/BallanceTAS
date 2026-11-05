@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory)] [string]$ArtifactDir,
     [ValidateRange(10,3600)] [int]$TimeoutSeconds = 300,
     [ValidateRange(0,3)] [int]$WarmupRuns = 0,
+    [string]$WarmupRecord,
     [string]$ExplosionProbe,
     [switch]$ReferenceOnly,
     [switch]$InheritPhysicsBaseline,
@@ -78,12 +79,20 @@ $playerHash = (Get-FileHash -LiteralPath $player).Hash
 $retailHash = (Get-FileHash -LiteralPath $retail).Hash
 if ($retailHash -ne 'E72E4AFCFA5C33A7D3D27776137F8C997B3C52D89D8A8A4745F1CA21E45893EC') { throw 'Restore the audited original physics DLL before starting a suite.' }
 if (Test-Path -LiteralPath $project) { throw 'Restore the previous verification project first.' }
-if ($ExplosionProbe -and ($RecordPaths -or $WarmupRuns -or $InheritPhysicsBaseline -or $CandidateDll)) { throw 'Run the explosion probe separately from playback.' }
+if ($ExplosionProbe -and ($RecordPaths -or $WarmupRuns -or $WarmupRecord -or $InheritPhysicsBaseline -or $CandidateDll)) { throw 'Run the explosion probe separately from playback.' }
 if (!$ExplosionProbe -and !$ReferenceOnly -and !$CandidateDll) { throw 'CandidateDll is required unless ReferenceOnly is selected.' }
 if (!$ExplosionProbe -and !$RecordPaths) { $RecordPaths = @(Get-ChildItem -LiteralPath $tasRoot -Filter '*.tas' -File | Select-Object -ExpandProperty FullName) }
 $records = @(if (!$ExplosionProbe) { $RecordPaths | ForEach-Object { (Resolve-Path -LiteralPath $_).Path } })
 if (!$ExplosionProbe -and !$records.Count) { throw 'No recordings supplied.' }
 $inventory = if ($RecordInventoryPaths) { @($RecordInventoryPaths | ForEach-Object { (Resolve-Path -LiteralPath $_).Path }) } else { $records }
+if ($WarmupRecord) {
+    if (!$WarmupRuns) { throw 'WarmupRecord requires a positive WarmupRuns count.' }
+    $WarmupRecord = (Resolve-Path -LiteralPath $WarmupRecord).Path
+    if ($inventory -notcontains $WarmupRecord) {
+        if ($RecordInventoryPaths) { throw 'The warmup recording is absent from the inventory.' }
+        $inventory = @($inventory) + $WarmupRecord
+    }
+}
 foreach ($record in $records) { if ($inventory -notcontains $record) { throw "Recording absent from inventory: $record" } }
 if (@($inventory | Group-Object { [IO.Path]::GetFileName($_) } | Where-Object Count -gt 1).Count) { throw 'Duplicate inventory filenames.' }
 New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
@@ -149,6 +158,14 @@ function Set-TasProperty([string]$Text,[string]$Section,[string]$Type,[string]$K
 function Lua-String([string]$Value) {
     return '"'+$Value.Replace('\','/').Replace('"','\"').Replace([string][char]13,'\r').Replace([string][char]10,'\n')+'"'
 }
+function Record-Level([string]$Path) {
+    $name = [IO.Path]::GetFileNameWithoutExtension($Path)
+    if ($name -notmatch '^(?:SR|HS)_?(\d{1,2})(?=[ _]|$)') { throw "Recording has no level number: $name" }
+    $level = [int]$Matches[1]
+    if ($level -lt 1 -or $level -gt 13) { throw 'Invalid level.' }
+    return $level
+}
+foreach ($record in $inventory) { $null = Record-Level $record }
 function Start-Game([string]$Run) {
     if (Test-Path -LiteralPath $stopPath) { throw 'Verification stopped by STOP file.' }
     if ((Get-FileHash -LiteralPath $player).Hash -ne $playerHash -or (Get-FileHash -LiteralPath $mod).Hash -ne $modHash) { throw 'Installed Player or observer changed.' }
@@ -193,6 +210,9 @@ function Run-Record([string]$Record,[int]$Level,[string]$Dll,[string]$Label,[str
     $result = Join-Path $run 'result.json'
     $request = 'return {record='+(Lua-String ([IO.Path]::GetFileNameWithoutExtension($mapping[$Record])))+',level='+$Level+',max_ticks=1000000,result='+(Lua-String $result)+',warmup_runs='+$WarmupRuns
     if ($Reference) { $request += ',reference='+(Lua-String $Reference) }
+    if ($WarmupRecord) {
+        $request += ',warmup_record='+(Lua-String ([IO.Path]::GetFileNameWithoutExtension($mapping[$WarmupRecord])))+',warmup_level='+(Record-Level $WarmupRecord)
+    }
     $requestPath = Join-Path $project 'request.lua'
     $null = Register-File $requestPath
     [IO.File]::WriteAllText($requestPath,($request+'}'),[Text.UTF8Encoding]::new($false))
@@ -261,6 +281,8 @@ try {
         game=$game; player_sha256=$playerHash; observer_sha256=$modHash
         retail_sha256=$retailHash; candidate_sha256=$candidateHash
         records=$records; installed_record_mapping=$mapping; warmup_runs=$WarmupRuns
+        warmup_record=$WarmupRecord
+        warmup_record_sha256=$(if ($WarmupRecord) { (Get-FileHash -LiteralPath $WarmupRecord).Hash } else { $null })
         inherit_physics_baseline=[bool]$InheritPhysicsBaseline
         project_sha256=$(if (!$ExplosionProbe) { (Get-FileHash -LiteralPath (Join-Path $project 'main.lua')).Hash } else { $null })
         bml=@(Get-ChildItem -LiteralPath $blocks -Filter 'BML*.dll' -File | ForEach-Object { @{name=$_.Name;sha256=(Get-FileHash -LiteralPath $_.FullName).Hash} })
@@ -279,9 +301,7 @@ try {
     } else {
         foreach ($record in $records) {
             $name = [IO.Path]::GetFileNameWithoutExtension($record)
-            if ($name -notmatch '^(?:SR|HS)_?(\d{1,2})(?=[ _]|$)') { throw "Recording has no level number: $name" }
-            $level = [int]$Matches[1]
-            if ($level -lt 1 -or $level -gt 13) { throw 'Invalid level.' }
+            $level = Record-Level $record
             $entry = [ordered]@{record=[IO.Path]::GetFileName($record);level=$level;record_sha256=(Get-FileHash -LiteralPath $record).Hash;status='failed';failure_stage=$null;error=$null;finish_frame=$null;trace_frames=$null;candidate=$null}
             $stage = 'retail-a'
             try {

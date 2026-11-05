@@ -8,6 +8,7 @@ function main()
   local finished, finish_frame, finish_tick = false, -1, -1
   local validation_start_frame = -1
   local events = {}
+  local warmup_finish_frames = {}
   local function remember(name)
     tas.on(name, function(event)
       local frame = tas.record.get_current_frame()
@@ -19,12 +20,12 @@ function main()
   end
   for _, name in ipairs({"start_level","post_checkpoint_reached","ball_off","dead","level_finish"}) do remember(name) end
   local ok, reason = xpcall(function()
-    local function play_record(options)
-      local armed, why = tas.project.play(request.record,options)
+    local function play_record(options, record, level)
+      local armed, why = tas.project.play(record or request.record,options)
       assert(armed,why)
       local loaded = false
       for tick=1,1200 do
-        loaded = tas.level.load(request.level)
+        loaded = tas.level.load(level or request.level)
         if loaded then break end
         tas.wait_ticks(1)
       end
@@ -52,7 +53,9 @@ function main()
       end
     end
     for replay=1,request.warmup_runs do
-      play_record({validate=false})
+      finished,finish_frame,finish_tick = false,-1,-1
+      play_record({validate=false},request.warmup_record,request.warmup_level)
+      warmup_finish_frames[#warmup_finish_frames+1] = finish_frame
       tas.log("PhysicsParityRun warmup completed " .. tostring(replay))
       local menu = tas.menu.get_current()
       local left, why
@@ -91,7 +94,8 @@ function main()
     ',"identical":',tostring(report.identical or false),',"warmup_runs":',request.warmup_runs,
     ',"dump":',json_string(report.dump_path or ""),
     ',"validation_report":',json_string(report.report_path or ""),
-    ',"reason":',json_string(ok and "" or reason),',"events":[')
+    ',"reason":',json_string(ok and "" or reason),
+    ',"warmup_finish_frames":[',table.concat(warmup_finish_frames,','),'],"events":[')
   for i,event in ipairs(events) do
     if i>1 then output:write(',') end
     output:write('{"name":',json_string(event.name),',"frame":',event.frame,',"sector":',event.sector,'}')

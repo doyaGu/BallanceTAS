@@ -48,71 +48,29 @@ function Invoke-BallanceTASBuild {
     }
 }
 
-function Find-Dumpbin {
-    param([Parameter(Mandatory)] [string]$CachePath)
-
-    if (!(Test-Path -LiteralPath $CachePath)) {
-        return $null
-    }
-    $linkerLine = Select-String -LiteralPath $CachePath -Pattern '^CMAKE_LINKER:FILEPATH=' |
-        Select-Object -First 1
-    if (!$linkerLine) {
-        return $null
-    }
-    $linker = ($linkerLine.Line -split '=', 2)[1]
-    $candidate = Join-Path (Split-Path -Parent $linker) 'dumpbin.exe'
-    if (Test-Path -LiteralPath $candidate) {
-        return $candidate
-    }
-    return $null
-}
-
 function Assert-BmlAbiCompatible {
     param(
-        [Parameter(Mandatory)] [string]$Dumpbin,
-        [Parameter(Mandatory)] [string]$Artifact,
-        [Parameter(Mandatory)] [string]$BmlRuntime
+        [Parameter(Mandatory)] [string]$ModAbi,
+        [Parameter(Mandatory)] [string]$RuntimeAbi
     )
 
-    $imports = & $Dumpbin /IMPORTS $Artifact
-    if ($LASTEXITCODE -ne 0) {
-        throw "dumpbin failed to inspect BallanceTAS imports"
-    }
-    $exports = & $Dumpbin /EXPORTS $BmlRuntime
-    if ($LASTEXITCODE -ne 0) {
-        throw "dumpbin failed to inspect BML+ exports"
-    }
-
-    $insideBml = $false
-    $bmlImports = [System.Collections.Generic.List[string]]::new()
-    foreach ($line in $imports) {
-        if ($line -match '^\s+BMLPlus\.dll\s*$') {
-            $insideBml = $true
-            continue
-        }
-        if ($insideBml -and $line -match '^\s+CK2\.dll\s*$') {
-            break
-        }
-        if ($insideBml -and
-            $line -match '^\s+[0-9A-F]+\s+(\S.+)$' -and
-            $Matches[1] -notmatch '^(Import |time date|Index of)') {
-            $bmlImports.Add($Matches[1].Trim())
+    $mod = Get-Content -LiteralPath $ModAbi -Raw | ConvertFrom-Json
+    $runtime = Get-Content -LiteralPath $RuntimeAbi -Raw | ConvertFrom-Json
+    foreach ($key in @('schema', 'mod_api', 'mod_api_major', 'runtime', 'platform', 'architecture', 'host_linkage')) {
+        $modField = $mod.PSObject.Properties[$key]
+        $runtimeField = $runtime.PSObject.Properties[$key]
+        if (!$modField -or !$runtimeField -or $modField.Value -cne $runtimeField.Value) {
+            throw "BallanceTAS/BML+ ABI mismatch ($key). Use the SDK from the tested runtime package."
         }
     }
-
-    $bmlExports = [System.Collections.Generic.HashSet[string]]::new(
-        [System.StringComparer]::Ordinal)
-    foreach ($line in $exports) {
-        if ($line -match '^\s+\d+\s+[0-9A-F]+\s+[0-9A-F]+\s+(\S.+)$') {
-            [void]$bmlExports.Add($Matches[1].Trim())
+    foreach ($extension in @('engine', 'imgui')) {
+        $modExtension = $mod.extensions.PSObject.Properties[$extension]
+        $runtimeExtension = $runtime.extension_abis.PSObject.Properties[$extension]
+        if (!$modExtension -or !$runtimeExtension -or $modExtension.Value -cne $runtimeExtension.Value) {
+            throw "BallanceTAS/BML+ extension ABI mismatch ($extension)."
         }
     }
-
-    $missing = @($bmlImports | Where-Object { !$bmlExports.Contains($_) })
-    if ($missing.Count -gt 0) {
-        throw "BallanceTAS/BML+ ABI mismatch. Runtime is missing imports:`n$($missing -join "`n")"
-    }
-    Write-Host "BML+ ABI preflight PASS ($($bmlImports.Count) imported symbols)"
+    Write-Host "BML+ ABI descriptors match"
 }
 
 function Get-LogText {
@@ -150,6 +108,8 @@ if (!(Test-Path -LiteralPath $buildPath)) {
 $artifact = Join-Path $buildPath "src\Release\BallanceTAS.bmodp"
 $modsDir = Join-Path $gameRoot "ModLoader\Mods"
 $target = Join-Path $modsDir "BallanceTAS.bmodp"
+$modAbiArtifact = "$artifact.abi.json"
+$modAbiTarget = "$target.abi.json"
 $log = Join-Path $gameRoot "ModLoader\ModLoader.log"
 $player = Join-Path $gameRoot "Bin\Player.exe"
 $bmlRuntime = Join-Path $gameRoot "BuildingBlocks\BMLPlus.dll"
@@ -197,14 +157,10 @@ if (!(Test-Path -LiteralPath $artifact)) {
     throw "Build artifact not found: $artifact"
 }
 
-$dumpbin = Find-Dumpbin -CachePath (Join-Path $buildPath 'CMakeCache.txt')
-if ($dumpbin) {
-    Assert-BmlAbiCompatible -Dumpbin $dumpbin -Artifact $artifact -BmlRuntime $bmlRuntime
-} else {
-    Write-Warning "dumpbin not found from CMake cache; skipping BML+ ABI preflight"
-}
+Assert-BmlAbiCompatible -ModAbi $modAbiArtifact -RuntimeAbi (Join-Path $gameRoot 'ModLoader/BML.abi.json')
 
 $hadTarget = Test-Path -LiteralPath $target
+$hadModAbi = Test-Path -LiteralPath $modAbiTarget
 $hadLog = Test-Path -LiteralPath $log
 $hadSmokeTarget = Test-Path -LiteralPath $smokeTarget
 $launchedProcess = $null
@@ -240,6 +196,13 @@ try {
     }
     New-Item -ItemType Directory -Path $smokeTarget -Force | Out-Null
     Copy-Item -Path (Join-Path $smokeSource '*') -Destination $smokeTarget -Recurse -Force
+    if (!(Test-Path -LiteralPath $modAbiArtifact)) {
+        throw "Missing built Mod ABI descriptor: $modAbiArtifact"
+    }
+    if ($hadModAbi) {
+        Copy-Item -LiteralPath $modAbiTarget -Destination (Join-Path $backupRoot 'BallanceTAS.bmodp.abi.json') -Force
+    }
+    Copy-Item -LiteralPath $modAbiArtifact -Destination $modAbiTarget -Force
     Copy-Item -LiteralPath $artifact -Destination $target -Force
 
     if (Test-Path -LiteralPath (Join-Path $smokeSource 'smoke_only.txt')) {
@@ -407,6 +370,14 @@ try {
     if (!$PreserveDeployment) {
         if ($launchedProcess -and !$launchedProcess.HasExited) {
             Stop-Process -Id $launchedProcess.Id -Force
+        }
+
+        if ($hadModAbi) {
+            if (Test-Path -LiteralPath (Join-Path $backupRoot 'BallanceTAS.bmodp.abi.json')) {
+                Copy-Item -LiteralPath (Join-Path $backupRoot 'BallanceTAS.bmodp.abi.json') -Destination $modAbiTarget -Force
+            }
+        } elseif (Test-Path -LiteralPath $modAbiTarget) {
+            Remove-Item -LiteralPath $modAbiTarget -Force
         }
 
         if ($hadTarget) {

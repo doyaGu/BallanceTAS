@@ -104,6 +104,8 @@ New-Item -ItemType Directory -Path $backupRoot -Force | Out-Null
 
 $modArtifact = Join-Path $buildPath 'src\Release\BallanceTAS.bmodp'
 $modTarget = Join-Path $gameRoot 'ModLoader\Mods\BallanceTAS.bmodp'
+$modAbiArtifact = "$modArtifact.abi.json"
+$modAbiTarget = "$modTarget.abi.json"
 $smokeSource = Join-Path $repo 'tests\ballance_smoke\LuaRuntimeSmoke'
 $tasRoot = Join-Path $gameRoot 'ModLoader\TAS'
 $smokeTarget = Join-Path $tasRoot 'LuaRuntimeSmoke'
@@ -125,6 +127,7 @@ if (!(Test-Path -LiteralPath $modArtifact)) {
 }
 
 $hadMod = Test-Path -LiteralPath $modTarget
+$hadModAbi = Test-Path -LiteralPath $modAbiTarget
 $hadSmoke = Test-Path -LiteralPath $smokeTarget
 $hadBml = Test-Path -LiteralPath $bmlTarget
 $hadLog = Test-Path -LiteralPath $modLog
@@ -162,6 +165,13 @@ try {
     }
     New-Item -ItemType Directory -Path $smokeTarget -Force | Out-Null
     Copy-Item -Path (Join-Path $smokeSource '*') -Destination $smokeTarget -Recurse -Force
+    if (!(Test-Path -LiteralPath $modAbiArtifact)) {
+        throw "Missing built Mod ABI descriptor: $modAbiArtifact"
+    }
+    if ($hadModAbi) {
+        Copy-Item -LiteralPath $modAbiTarget -Destination (Join-Path $backupRoot 'BallanceTAS.bmodp.abi.json') -Force
+    }
+    Copy-Item -LiteralPath $modAbiArtifact -Destination $modAbiTarget -Force
     Copy-Item -LiteralPath $modArtifact -Destination $modTarget -Force
 
     $requestPath = Join-Path $artifactRoot 'request.json'
@@ -231,6 +241,14 @@ try {
         if ($process -and !$process.HasExited) {
             Stop-Process -Id $process.Id -Force
             $process.WaitForExit(5000) | Out-Null
+        }
+
+        if ($hadModAbi) {
+            if (Test-Path -LiteralPath (Join-Path $backupRoot 'BallanceTAS.bmodp.abi.json')) {
+                Copy-Item -LiteralPath (Join-Path $backupRoot 'BallanceTAS.bmodp.abi.json') -Destination $modAbiTarget -Force
+            }
+        } elseif (Test-Path -LiteralPath $modAbiTarget) {
+            Remove-Item -LiteralPath $modAbiTarget -Force
         }
 
         if ($hadMod) {

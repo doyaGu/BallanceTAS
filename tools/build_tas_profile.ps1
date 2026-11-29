@@ -31,13 +31,14 @@ function Resolve-RequiredPath([string]$Path, [string]$Description) {
 $game = Resolve-RequiredPath $GameRoot 'Game root'
 $player = Resolve-RequiredPath $PlayerExe 'TAS Player executable'
 $mod = Resolve-RequiredPath $BallanceTasMod 'BallanceTAS mod'
+$modAbi = Resolve-RequiredPath "$mod.abi.json" 'BallanceTAS mod ABI descriptor'
 $profile = [IO.Path]::GetFullPath($ProfileRoot)
 if ($profile.TrimEnd('\') -ieq $game.TrimEnd('\')) {
     throw 'ProfileRoot must not be the original game directory.'
 }
 
 if (-not $BmlPlusBuildingBlock) {
-    $BmlPlusBuildingBlock = Join-Path $game 'BuildingBlocks\AngelScript.dll'
+    $BmlPlusBuildingBlock = Join-Path $game 'BuildingBlocks\BMLPlus.dll'
 }
 $bmlPlus = Resolve-RequiredPath $BmlPlusBuildingBlock 'BMLPlus building block'
 
@@ -57,7 +58,8 @@ foreach ($directory in @(
 }
 
 # Preserve isolation: refuse an existing profile containing unapproved mods.
-$allowedModNames = @('BallanceTAS.bmodp') + @($DependencyMods | ForEach-Object { Split-Path $_ -Leaf })
+$allowedModNames = @('BallanceTAS.bmodp', 'BallanceTAS.bmodp.abi.json') +
+    @($DependencyMods | ForEach-Object { $name = Split-Path $_ -Leaf; $name; "$name.abi.json" })
 $unexpectedMods = Get-ChildItem -LiteralPath $profileMods -File -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -notin $allowedModNames }
 if ($unexpectedMods) {
@@ -65,9 +67,10 @@ if ($unexpectedMods) {
 }
 
 Copy-Item -Path (Join-Path $game 'BuildingBlocks\*') -Destination $profileBlocks -Force
-Copy-Item -LiteralPath $bmlPlus -Destination (Join-Path $profileBlocks 'AngelScript.dll') -Force
+Copy-Item -LiteralPath $bmlPlus -Destination (Join-Path $profileBlocks 'BMLPlus.dll') -Force
 Copy-Item -LiteralPath $player -Destination (Join-Path $profileBin 'PlayerTAS.exe') -Force
 Copy-Item -LiteralPath $mod -Destination (Join-Path $profileMods 'BallanceTAS.bmodp') -Force
+Copy-Item -LiteralPath $modAbi -Destination (Join-Path $profileMods 'BallanceTAS.bmodp.abi.json') -Force
 foreach ($runtimeDll in @('CK2.dll', 'VxMath.dll', 'CKZlib.dll')) {
     $runtimePath = Resolve-RequiredPath (Join-Path $game "Bin\$runtimeDll") "Player runtime $runtimeDll"
     Copy-Item -LiteralPath $runtimePath -Destination (Join-Path $profileBin $runtimeDll) -Force
@@ -75,10 +78,13 @@ foreach ($runtimeDll in @('CK2.dll', 'VxMath.dll', 'CKZlib.dll')) {
 
 foreach ($dependency in $DependencyMods) {
     $resolvedDependency = Resolve-RequiredPath $dependency 'Whitelisted dependency mod'
-    Copy-Item -LiteralPath $resolvedDependency -Destination (Join-Path $profileMods (Split-Path $resolvedDependency -Leaf)) -Force
+    $dependencyAbi = Resolve-RequiredPath "$resolvedDependency.abi.json" 'Dependency Mod ABI descriptor'
+    Copy-Item -LiteralPath $resolvedDependency, $dependencyAbi -Destination $profileMods -Force
 }
 
 # Copy only BMLPlus support assets and the TAS library; never copy the original Mods directory.
+$runtimeAbi = Resolve-RequiredPath (Join-Path $game 'ModLoader/BML.abi.json') 'BML+ runtime ABI descriptor'
+Copy-Item -LiteralPath $runtimeAbi -Destination $profileLoader -Force
 foreach ($supportDirectory in @('Fonts', 'Themes', 'Updater')) {
     $source = Join-Path $game "ModLoader\$supportDirectory"
     if (Test-Path -LiteralPath $source) {

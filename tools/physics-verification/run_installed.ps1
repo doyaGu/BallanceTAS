@@ -98,7 +98,10 @@ if (@($inventory | Group-Object { [IO.Path]::GetFileName($_) } | Where-Object Co
 New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
 $observerSource = if ($ObserverModule) { (Resolve-Path -LiteralPath $ObserverModule).Path } else { $mod }
 $observerSnapshot = Join-Path $artifacts 'observer.bmodp'
+$observerAbi = (Resolve-Path -LiteralPath "$observerSource.abi.json").Path
+$observerAbiSnapshot = "$observerSnapshot.abi.json"
 Copy-Item -LiteralPath $observerSource -Destination $observerSnapshot
+Copy-Item -LiteralPath $observerAbi -Destination $observerAbiSnapshot
 $modHash = (Get-FileHash -LiteralPath $observerSnapshot).Hash
 if (!$ExplosionProbe -and !$ReferenceOnly -and ![Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($observerSnapshot)).Contains('PhysicsRT_GetStateApi')) { throw 'The observer lacks the versioned physics state interface.' }
 $candidateSnapshot = $null
@@ -112,6 +115,7 @@ $probeSnapshot = $null
 if ($ExplosionProbe) {
     $probeSnapshot = Join-Path $artifacts 'ExplosionPolicyProbe.bmodp'
     Copy-Item -LiteralPath (Resolve-Path -LiteralPath $ExplosionProbe).Path -Destination $probeSnapshot
+    Copy-Item -LiteralPath (Resolve-Path -LiteralPath "$ExplosionProbe.abi.json").Path -Destination "$probeSnapshot.abi.json"
 }
 $script:journal = [ordered]@{game=$game;project=$project;restored=$false;restore_errors=@();files=@()}
 Save-Journal
@@ -196,7 +200,7 @@ function Stop-Game($Process,[string]$Run) {
 function Save-GeneratedTrace([string]$Path,[string]$Destination) {
     $path = Game-Path ([IO.Path]::GetFullPath((Join-Path $bin $Path)))
     if ([IO.Path]::GetDirectoryName($path) -notin @($tasRoot,$project) -or [IO.Path]::GetFileName($path) -notmatch '^validation_\d+(?:_\d+)?\.txt(?:\.report\.txt)?$') { throw 'Unexpected validation output path.' }
-    if ($existingFiles.Name -contains [IO.Path]::GetFileName($path)) { throw 'Validation output overwrote a pre-existing file.' }
+    if (@($existingFiles | ForEach-Object Name) -contains [IO.Path]::GetFileName($path)) { throw 'Validation output overwrote a pre-existing file.' }
     Copy-Item -LiteralPath $path -Destination $Destination
     $script:journal.files += [pscustomobject]@{path=$path;existed=$false;backup=$null;sha256=$null;written_sha256=(Get-FileHash -LiteralPath $path).Hash}
     Save-Journal
@@ -242,6 +246,7 @@ try {
     foreach ($path in @($retail,$mod,(Join-Path $game 'Database.tdb'),(Join-Path $bin 'Player.ini'),(Join-Path $loader 'ModLoader.log'))) { $null = Register-File $path }
     foreach ($file in Get-ChildItem -LiteralPath (Join-Path $loader 'Configs') -File) { $null = Register-File $file.FullName }
     Copy-Managed $observerSnapshot $mod
+    Copy-Managed $observerAbiSnapshot "$mod.abi.json"
     $retailSnapshot = Join-Path $artifacts 'backups\BuildingBlocks\physics_RT.dll'
     $databaseSnapshot = Join-Path $artifacts 'backups\Database.tdb'
     $existingFiles = @(Get-ChildItem -LiteralPath $tasRoot -File)
@@ -251,6 +256,7 @@ try {
     if ($ExplosionProbe) {
         $probeTarget = Game-Path (Join-Path $loader 'Mods\ExplosionPolicyProbe.bmodp')
         Copy-Managed $probeSnapshot $probeTarget
+        Copy-Managed "$probeSnapshot.abi.json" "$probeTarget.abi.json"
         $probeConfig = Join-Path $loader 'Configs\ExplosionPolicyProbe.cfg'
         $null = Register-File $probeConfig
     } else {

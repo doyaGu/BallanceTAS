@@ -2,7 +2,7 @@
 
 #include <memory>
 
-#include <BML/Bui.h>
+#include <BML/Bui/ImGui.hpp>
 
 // Forward declarations
 class TASEngine;

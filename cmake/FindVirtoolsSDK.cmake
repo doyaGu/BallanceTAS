@@ -7,10 +7,14 @@
 #  VirtoolsSDK::CK2         - Imported library of CK2
 #  VirtoolsSDK::VxMath      - Imported library of VxMath
 
+if (VIRTOOLS_SDK_PATH)
+    set(_virtools_hints HINTS "${VIRTOOLS_SDK_PATH}" NO_DEFAULT_PATH)
+else ()
+    set(_virtools_hints HINTS "$ENV{VIRTOOLS_SDK_PATH}")
+endif ()
+
 find_path(VIRTOOLS_SDK_INCLUDE_DIR CKAll.h
-        HINTS
-        $ENV{VIRTOOLS_SDK_PATH}
-        ${VIRTOOLS_SDK_PATH}
+        ${_virtools_hints}
         PATH_SUFFIXES
         Include
         Includes
@@ -22,9 +26,7 @@ set(VIRTOOLS_SDK_LIBRARY_NAMES CK2 VxMath)
 set(VIRTOOLS_SDK_LIBRARIES)
 foreach (LIBNAME IN LISTS VIRTOOLS_SDK_LIBRARY_NAMES)
     find_library(VIRTOOLS_SDK_${LIBNAME} NAMES ${LIBNAME}
-            HINTS
-            $ENV{VIRTOOLS_SDK_PATH}
-            ${VIRTOOLS_SDK_PATH}
+            ${_virtools_hints}
             PATH_SUFFIXES
             Lib
             DOC "Where the Virtools SDK libraries can be found"

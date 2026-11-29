@@ -3,8 +3,9 @@
 
 #include <string>
 #include <memory>
+#include <optional>
 
-#include <BML/Bui.h>
+#include <BML/Bui.hpp>
 
 #include "TASMenuPresentation.h"
 
@@ -14,17 +15,21 @@ class TASMenu;
 
 class TASMenuPage : public Bui::Page {
 public:
-    TASMenuPage(TASMenu *menu, std::string name);
+    explicit TASMenuPage(TASMenu *menu);
     ~TASMenuPage() override = default;
 
 protected:
+    Bui::PageAction OnFrame() final;
+    virtual void DrawTitle() = 0;
+    virtual void DrawContents() = 0;
+    const BML::Mod::Context &GetContext() const;
     TASMenu *m_Menu;
 };
 
-class TASMenu : public Bui::Menu {
+class TASMenu {
 public:
-    explicit TASMenu(TASEngine *engine);
-    ~TASMenu() override;
+    TASMenu(const BML::Mod::Context &context, TASEngine *engine);
+    ~TASMenu();
 
     // TASMenu is not copyable or movable
     TASMenu(const TASMenu &) = delete;
@@ -33,8 +38,11 @@ public:
     void Init();
     void Shutdown();
 
-    void OnOpen() override;
-    void OnClose() override;
+    void Open(std::string route);
+    void OpenPage(std::string route);
+    void Close();
+    void Render();
+    const BML::Mod::Context &GetContext() const { return m_Context; }
 
     // Project management
     void RefreshProjects();
@@ -62,10 +70,16 @@ public:
     TASEngine *GetEngine() const { return m_Engine; }
 
 private:
+    friend class TASMenuPage;
     TASMenuRuntimeSnapshot BuildRuntimeSnapshot() const;
+    void OnOpen();
+    void OnClose();
 
     TASEngine *m_Engine;
     std::string m_LastActionError;
+    BML::Mod::Context m_Context;
+    std::optional<Bui::PageAction> m_FrameAction;
+    Bui::Menu m_Menu;
 };
 
 class TASListPage : public TASMenuPage {
@@ -73,8 +87,8 @@ public:
     explicit TASListPage(TASMenu *menu);
     ~TASListPage() override;
 
-    void OnPostBegin() override;
-    void OnDraw() override;
+    void DrawTitle() override;
+    void DrawContents() override;
 
 private:
     bool OnDrawEntry(size_t index, int slotIndex, const TASMenuStatePresentation &state, bool *v);
@@ -82,6 +96,7 @@ private:
     void DrawPageNavigation();
     void DrawTASStatus(const TASMenuStatePresentation &state);
 
+    Bui::Pagination m_Pagination;
     int m_Count = 0;
     static constexpr int MAX_ENTRIES_PER_PAGE = 7;
 };
@@ -91,8 +106,8 @@ public:
     explicit TASDetailsPage(TASMenu *menu);
     ~TASDetailsPage() override;
 
-    void OnPostBegin() override;
-    void OnDraw() override;
+    void DrawTitle() override;
+    void DrawContents() override;
 
 private:
     void DrawProjectInfo();
@@ -110,8 +125,8 @@ public:
     explicit TASRecordingPage(TASMenu *menu);
     ~TASRecordingPage() override = default;
 
-    void OnPostBegin() override;
-    void OnDraw() override;
+    void DrawTitle() override;
+    void DrawContents() override;
 
 private:
     void DrawRecordingControls();

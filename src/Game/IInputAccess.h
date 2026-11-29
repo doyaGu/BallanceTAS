@@ -1,12 +1,10 @@
 #pragma once
 
-#include <BML/InputHook.h>
-
-class InputHook;
+#include <CKInputManager.h>
 
 class IInputAccess {
 public:
     virtual ~IInputAccess() = default;
 
-    virtual InputHook *GetInputManager() const = 0;
+    virtual CKInputManager *GetInputManager() const = 0;
 };

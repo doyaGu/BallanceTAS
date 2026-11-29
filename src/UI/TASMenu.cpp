@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <utility>
+#include <imgui.h>
 
 constexpr float kMenuTextX = 0.300f;
 constexpr float kMenuButtonX = 0.4031f;
@@ -27,14 +28,14 @@ static float MenuWidth(float fraction = 0.4f) {
     return ViewportWidth() * fraction;
 }
 
-static void TextBlock(float x, float y, const char *text, float width = 0.4f, float scale = 1.0f) {
-    Bui::At(x, y, [&]() {
-        Bui::WrappedText(text, MenuWidth(width), ImGui::GetCursorPosX(), scale);
+static void TextBlock(const BML::Mod::Context &context, float x, float y, const char *text, float width = 0.4f, float scale = 1.0f) {
+    Bui::At(context, x, y, [&]() {
+        Bui::WrappedText(context, text, MenuWidth(width), ImGui::GetCursorPosX(), scale);
     });
 }
 
-static void TextBlock(float x, float y, const std::string &text, float width = 0.4f, float scale = 1.0f) {
-    TextBlock(x, y, text.c_str(), width, scale);
+static void TextBlock(const BML::Mod::Context &context, float x, float y, const std::string &text, float width = 0.4f, float scale = 1.0f) {
+    TextBlock(context, x, y, text.c_str(), width, scale);
 }
 
 static ImVec4 TextColorForTone(TASMenuTone tone) {
@@ -55,18 +56,18 @@ static ImVec4 TextColorForTone(TASMenuTone tone) {
     }
 }
 
-static void ToneText(float x, float y, const std::string &text, TASMenuTone tone, float width = 0.4f, float scale = 1.0f) {
+static void ToneText(const BML::Mod::Context &context, float x, float y, const std::string &text, TASMenuTone tone, float width = 0.4f, float scale = 1.0f) {
     ImGui::PushStyleColor(ImGuiCol_Text, TextColorForTone(tone));
-    TextBlock(x, y, text, width, scale);
+    TextBlock(context, x, y, text, width, scale);
     ImGui::PopStyleColor();
 }
 
 template <typename Draw>
-static void MenuItemAt(float x, float y, Draw &&draw) {
-    Bui::At(x, y, std::forward<Draw>(draw));
+static void MenuItemAt(const BML::Mod::Context &context, float x, float y, Draw &&draw) {
+    Bui::At(context, x, y, std::forward<Draw>(draw));
 }
 
-static void DrawStateLine(float y, const TASMenuStatePresentation &state) {
+static void DrawStateLine(const BML::Mod::Context &context, float y, const TASMenuStatePresentation &state) {
     if (state.label == "Idle" && state.failureReason.empty()) {
         return;
     }
@@ -84,21 +85,40 @@ static void DrawStateLine(float y, const TASMenuStatePresentation &state) {
         detail = state.detail.empty() ? state.label : state.label + ": " + state.detail;
     }
 
-    ToneText(kMenuTextX, y, TruncateMenuLabel(detail, 36), state.tone, kMenuWidthFraction, 0.68f);
+    ToneText(context, kMenuTextX, y, TruncateMenuLabel(detail, 36), state.tone, kMenuWidthFraction, 0.68f);
     if (!state.failureReason.empty() && state.failureReason != state.detail) {
-        ToneText(kMenuTextX, y + 0.028f, "Error: " + state.failureReason, TASMenuTone::Error, kMenuWidthFraction, 0.70f);
+        ToneText(context, kMenuTextX, y + 0.028f, "Error: " + state.failureReason, TASMenuTone::Error, kMenuWidthFraction, 0.70f);
     }
 }
 
 // TASMenuPage Implementation
-TASMenuPage::TASMenuPage(TASMenu *menu, std::string name) : Page(std::move(name)), m_Menu(menu) {
-    // Page registration is now handled by the menu using CreatePage
+TASMenuPage::TASMenuPage(TASMenu *menu) : m_Menu(menu) {}
+
+const BML::Mod::Context &TASMenuPage::GetContext() const {
+    return m_Menu->GetContext();
 }
 
-// TASMenu Implementation
-TASMenu::TASMenu(TASEngine *engine) : m_Engine(engine) {
+Bui::PageAction TASMenuPage::OnFrame() {
+    m_Menu->m_FrameAction.emplace();
+    try {
+        DrawTitle();
+        DrawContents();
+        if (m_Menu->m_FrameAction->IsNone() &&
+            (Bui::NavBack(GetContext()) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+            m_Menu->m_FrameAction = Bui::PageAction::Back();
+        }
+    } catch (...) {
+        m_Menu->m_FrameAction.reset();
+        throw;
+    }
+    return std::exchange(m_Menu->m_FrameAction, std::nullopt).value();
+}
+
+TASMenu::TASMenu(const BML::Mod::Context &context, TASEngine *engine)
+    : m_Engine(engine), m_Context(context),
+      m_Menu(context, [this] { OnOpen(); }, [this] { OnClose(); }) {
     if (!m_Engine) {
-        throw std::runtime_error("TASMenu requires valid TASEngine instances");
+        throw std::runtime_error("TASMenu requires a valid TASEngine");
     }
 }
 
@@ -108,9 +128,9 @@ TASMenu::~TASMenu() {
 
 void TASMenu::Init() {
     try {
-        CreatePage<TASListPage>(this);
-        CreatePage<TASDetailsPage>(this);
-        CreatePage<TASRecordingPage>(this);
+        m_Menu.CreatePage<TASListPage>("TAS Projects", this);
+        m_Menu.CreatePage<TASDetailsPage>("TAS Details", this);
+        m_Menu.CreatePage<TASRecordingPage>("Record New TAS", this);
 
         RefreshProjects();
     } catch (const std::exception &e) {
@@ -121,7 +141,6 @@ void TASMenu::Init() {
 
 void TASMenu::Shutdown() {
     try {
-        // Pages are managed by the Menu base class, no need to manually reset
         Close();
     } catch (const std::exception &e) {
         Log::Error("Exception during TAS Menu shutdown: %s", e.what());
@@ -129,7 +148,37 @@ void TASMenu::Shutdown() {
 }
 
 bool TASMenu::IsOpen() const {
-    return m_CurrentPage != nullptr && m_CurrentPage->IsVisible();
+    return m_Menu.IsOpen();
+}
+
+void TASMenu::Open(std::string route) {
+    if (m_FrameAction) {
+        m_FrameAction = Bui::PageAction::Open(std::move(route));
+    } else {
+        m_Menu.Open(route);
+    }
+}
+
+void TASMenu::OpenPage(std::string route) {
+    if (route == "TAS Projects") {
+        Open(std::move(route));
+    } else if (m_FrameAction) {
+        m_FrameAction = Bui::PageAction::Push(std::move(route));
+    } else {
+        m_Menu.Push(route);
+    }
+}
+
+void TASMenu::Close() {
+    if (m_FrameAction) {
+        m_FrameAction = Bui::PageAction::Close();
+    } else {
+        m_Menu.Close();
+    }
+}
+
+void TASMenu::Render() {
+    m_Menu.Render();
 }
 
 void TASMenu::SetLastActionError(std::string error) {
@@ -211,10 +260,7 @@ void TASMenu::AnnouncePendingTAS() const {
 }
 
 void TASMenu::OnOpen() {
-    auto *inputManager = m_Engine->GetGameInterface()->GetInputManager();
-    if (inputManager) {
-        inputManager->Block(CK_INPUT_DEVICE_KEYBOARD);
-    }
+    m_Engine->GetGameInterface()->OnOpenMenu();
 
     RefreshProjects();
 }
@@ -389,37 +435,37 @@ bool TASMenu::IsTASActive() const {
 }
 
 // TASListPage Implementation
-TASListPage::TASListPage(TASMenu *menu) : TASMenuPage(menu, "TAS Projects") {}
+TASListPage::TASListPage(TASMenu *menu) : TASMenuPage(menu) {}
 
 TASListPage::~TASListPage() = default;
 
-void TASListPage::OnPostBegin() {
-    if (!IsVisible() || !m_Menu || !m_Menu->GetEngine())
+void TASListPage::DrawTitle() {
+    if (!m_Menu || !m_Menu->GetEngine())
         return;
 
-    Bui::Title(m_Title.c_str(), 0.095f, 1.25f);
+    Bui::Title(GetContext(), "TAS Projects", 0.095f, 1.25f);
 
     auto *projectManager = m_Menu->GetEngine()->GetServiceProvider().Resolve<ProjectManager>();
     const auto &projects = projectManager->GetProjects();
 
     m_Count = static_cast<int>(projects.size());
-    SetPageCount(m_Count % MAX_ENTRIES_PER_PAGE == 0 ? m_Count / MAX_ENTRIES_PER_PAGE : m_Count / MAX_ENTRIES_PER_PAGE + 1);
+    m_Pagination.Update(m_Count, MAX_ENTRIES_PER_PAGE);
 }
 
-void TASListPage::OnDraw() {
+void TASListPage::DrawContents() {
     const auto state = m_Menu ? m_Menu->GetStatePresentation() : TASMenuStatePresentation{};
 
     // Draw main action buttons
     DrawMainButtons();
-    DrawStateLine(0.255f, state);
+    DrawStateLine(GetContext(), 0.255f, state);
 
     if (m_Count == 0) {
-        ToneText(kMenuTextX, 0.36f, "No TAS projects found", TASMenuTone::Warning);
+        ToneText(GetContext(), kMenuTextX, 0.36f, "No TAS projects found", TASMenuTone::Warning);
         if (m_Menu && m_Menu->GetEngine()) {
-            TextBlock(kMenuTextX, 0.41f, "TAS path: " + m_Menu->GetEngine()->GetPath(), kMenuWidthFraction, 0.72f);
+            TextBlock(GetContext(), kMenuTextX, 0.41f, "TAS path: " + m_Menu->GetEngine()->GetPath(), kMenuWidthFraction, 0.72f);
         }
-        MenuItemAt(kMenuButtonX, 0.52f, [&]() {
-            if (Bui::LevelButton("Refresh")) {
+        MenuItemAt(GetContext(), kMenuButtonX, 0.52f, [&]() {
+            if (Bui::LevelButton(GetContext(), "Refresh")) {
                 m_Menu->RefreshProjects();
             }
         });
@@ -427,9 +473,9 @@ void TASListPage::OnDraw() {
     }
 
     bool entryToggle = true;
-    const int baseIndex = GetPage() * MAX_ENTRIES_PER_PAGE;
+    const int baseIndex = m_Pagination.GetFirstItem();
 
-    Bui::Entries([
+    Bui::Entries(GetContext(), [
         &entryToggle,
         this,
         baseIndex,
@@ -455,8 +501,8 @@ void TASListPage::DrawTASStatus(const TASMenuStatePresentation &state) {
     if (!m_Menu || !m_Menu->GetEngine()) return;
 
     if (!state.failureReason.empty() && !state.stopAction.enabled) {
-        MenuItemAt(kMenuButtonX, 0.780f, [&]() {
-            if (Bui::LevelButton(state.refreshAction.label.c_str())) {
+        MenuItemAt(GetContext(), kMenuButtonX, 0.780f, [&]() {
+            if (Bui::LevelButton(GetContext(), state.refreshAction.label.c_str())) {
                 m_Menu->RefreshProjects();
             }
         });
@@ -467,8 +513,8 @@ void TASListPage::DrawTASStatus(const TASMenuStatePresentation &state) {
         return;
     }
 
-    MenuItemAt(kMenuButtonX, 0.780f, [&]() {
-        if (Bui::LevelButton(state.stopAction.label.c_str())) {
+    MenuItemAt(GetContext(), kMenuButtonX, 0.780f, [&]() {
+        if (Bui::LevelButton(GetContext(), state.stopAction.label.c_str())) {
             if (state.label == "Translating" || state.label == "Pending Translation") {
                 m_Menu->StopTranslation();
             } else if (state.label == "Recording" || state.label == "Pending Recording") {
@@ -488,12 +534,12 @@ void TASListPage::DrawMainButtons() {
         !engine->IsPendingPlay() && !engine->IsPendingRecord() &&
         !engine->IsTranslating() && !engine->IsPendingTranslate();
 
-    MenuItemAt(kMenuButtonX, 0.205f, [&]() {
+    MenuItemAt(GetContext(), kMenuButtonX, 0.205f, [&]() {
         if (!canRecord) {
             ImGui::BeginDisabled();
         }
 
-        if (Bui::LevelButton("Record TAS")) {
+        if (Bui::LevelButton(GetContext(), "Record TAS")) {
             m_Menu->OpenPage("Record New TAS");
         }
 
@@ -504,20 +550,20 @@ void TASListPage::DrawMainButtons() {
 }
 
 void TASListPage::DrawPageNavigation() {
-    if (m_PageCount <= 1) {
+    if (m_Pagination.GetPageCount() <= 1) {
         return;
     }
 
-    if (m_PageIndex > 0 && Bui::NavLeft(0.360f, 0.430f)) {
-        PrevPage();
+    if (m_Pagination.GetPage() > 0 && Bui::NavLeft(GetContext(), 0.360f, 0.430f)) {
+        m_Pagination.Previous();
     }
 
     char pageText[32] = {};
-    std::snprintf(pageText, sizeof(pageText), "%d/%d", m_PageIndex + 1, m_PageCount);
-    TextBlock(0.486f, 0.708f, pageText, 0.04f, 0.70f);
+    std::snprintf(pageText, sizeof(pageText), "%d/%d", m_Pagination.GetPage() + 1, m_Pagination.GetPageCount());
+    TextBlock(GetContext(), 0.486f, 0.708f, pageText, 0.04f, 0.70f);
 
-    if (m_PageIndex < m_PageCount - 1 && Bui::NavRight(0.624f, 0.430f)) {
-        NextPage();
+    if (m_Pagination.GetPage() < m_Pagination.GetPageCount() - 1 && Bui::NavRight(GetContext(), 0.624f, 0.430f)) {
+        m_Pagination.Next();
     }
 }
 
@@ -559,13 +605,13 @@ bool TASListPage::OnDrawEntry(size_t index, int slotIndex, const TASMenuStatePre
 
     ImGui::PushID(static_cast<int>(index));
     const std::string buttonLabel = presentation.displayName + "##tas_project_" + std::to_string(index);
-    bool clicked = Bui::LevelButton(buttonLabel.c_str(), v);
+    bool clicked = Bui::LevelButton(GetContext(), buttonLabel.c_str(), v);
     ImGui::PopID();
 
     ImGui::PopStyleColor(2);
 
     const float statusY = 0.312f + static_cast<float>(slotIndex) * 0.058f;
-    ToneText(0.585f, statusY, presentation.rowBadgeLabel, presentation.rowTone, 0.035f, 0.62f);
+    ToneText(GetContext(), 0.585f, statusY, presentation.rowBadgeLabel, presentation.rowTone, 0.035f, 0.62f);
 
     if (clicked) {
         m_Menu->SetCurrentProject(project.get());
@@ -576,12 +622,12 @@ bool TASListPage::OnDrawEntry(size_t index, int slotIndex, const TASMenuStatePre
 }
 
 // TASDetailsPage Implementation
-TASDetailsPage::TASDetailsPage(TASMenu *menu) : TASMenuPage(menu, "TAS Details") {}
+TASDetailsPage::TASDetailsPage(TASMenu *menu) : TASMenuPage(menu) {}
 
 TASDetailsPage::~TASDetailsPage() = default;
 
-void TASDetailsPage::OnPostBegin() {
-    if (!IsVisible() || !m_Menu)
+void TASDetailsPage::DrawTitle() {
+    if (!m_Menu)
         return;
 
     auto *project = m_Menu->GetCurrentProject();
@@ -591,10 +637,10 @@ void TASDetailsPage::OnPostBegin() {
         return;
     }
 
-    Bui::Title(TruncateMenuLabel(project->GetName(), 28).c_str(), 0.095f, 1.20f);
+    Bui::Title(GetContext(), TruncateMenuLabel(project->GetName(), 28).c_str(), 0.095f, 1.20f);
 }
 
-void TASDetailsPage::OnDraw() {
+void TASDetailsPage::DrawContents() {
     if (!m_Menu) return;
 
     auto *project = m_Menu->GetCurrentProject();
@@ -616,7 +662,7 @@ void TASDetailsPage::DrawProjectInfo() {
     float y = 0.165f;
 
     auto line = [&](const std::string &text, TASMenuTone tone = TASMenuTone::Normal, float scale = 0.88f) {
-        ToneText(kMenuTextX, y, text, tone, kMenuWidthFraction, scale);
+        ToneText(GetContext(), kMenuTextX, y, text, tone, kMenuWidthFraction, scale);
         y += 0.031f;
     };
 
@@ -656,9 +702,9 @@ void TASDetailsPage::DrawActionButtons() {
     const auto presentation = BuildProjectPresentation(*project, state);
 
     if (state.stopAction.enabled) {
-        DrawStateLine(0.575f, state);
-        MenuItemAt(kMenuButtonX, 0.655f, [&]() {
-            if (Bui::LevelButton(state.stopAction.label.c_str())) {
+        DrawStateLine(GetContext(), 0.575f, state);
+        MenuItemAt(GetContext(), kMenuButtonX, 0.655f, [&]() {
+            if (Bui::LevelButton(GetContext(), state.stopAction.label.c_str())) {
                 if (state.label == "Translating" || state.label == "Pending Translation") {
                     m_Menu->StopTranslation();
                 } else if (state.label == "Recording" || state.label == "Pending Recording") {
@@ -671,12 +717,12 @@ void TASDetailsPage::DrawActionButtons() {
         return;
     }
 
-    MenuItemAt(kMenuButtonX, 0.625f, [&]() {
+    MenuItemAt(GetContext(), kMenuButtonX, 0.625f, [&]() {
         if (!presentation.playAction.enabled) {
             ImGui::BeginDisabled();
         }
 
-        if (Bui::LevelButton(presentation.playAction.label.c_str())) {
+        if (Bui::LevelButton(GetContext(), presentation.playAction.label.c_str())) {
             m_Menu->PlayProject(project);
         }
 
@@ -686,12 +732,12 @@ void TASDetailsPage::DrawActionButtons() {
     });
 
     if (project->IsRecordProject()) {
-        MenuItemAt(kMenuButtonX, 0.705f, [&]() {
+        MenuItemAt(GetContext(), kMenuButtonX, 0.705f, [&]() {
             if (!presentation.translateAction.enabled) {
                 ImGui::BeginDisabled();
             }
 
-            if (Bui::LevelButton(presentation.translateAction.label.c_str())) {
+            if (Bui::LevelButton(GetContext(), presentation.translateAction.label.c_str())) {
                 m_Menu->TranslateProject(project);
             }
 
@@ -703,13 +749,13 @@ void TASDetailsPage::DrawActionButtons() {
 
     float reasonY = 0.795f;
     if (!presentation.playAction.enabled) {
-        ToneText(kMenuTextX, reasonY, "Cannot play: " + presentation.playAction.disabledReason,
+        ToneText(GetContext(), kMenuTextX, reasonY, "Cannot play: " + presentation.playAction.disabledReason,
                  TASMenuTone::Error, kMenuWidthFraction, 0.72f);
     } else if (!presentation.translateAction.enabled) {
-        ToneText(kMenuTextX, reasonY, "Cannot translate: " + presentation.translateAction.disabledReason,
+        ToneText(GetContext(), kMenuTextX, reasonY, "Cannot translate: " + presentation.translateAction.disabledReason,
                  TASMenuTone::Warning, kMenuWidthFraction, 0.72f);
     } else {
-        ToneText(kMenuTextX, reasonY, presentation.nextStepLabel, TASMenuTone::Good, kMenuWidthFraction, 0.78f);
+        ToneText(GetContext(), kMenuTextX, reasonY, presentation.nextStepLabel, TASMenuTone::Good, kMenuWidthFraction, 0.78f);
     }
 }
 
@@ -717,7 +763,7 @@ void TASDetailsPage::DrawActionButtons() {
 // TASRecordingPage Implementation
 // ===================================================================
 
-TASRecordingPage::TASRecordingPage(TASMenu *menu) : TASMenuPage(menu, "Record New TAS") {
+TASRecordingPage::TASRecordingPage(TASMenu *menu) : TASMenuPage(menu) {
     if (!m_Menu || !m_Menu->GetEngine()) return;
 
     // Initialize with current level if available
@@ -736,13 +782,11 @@ TASRecordingPage::TASRecordingPage(TASMenu *menu) : TASMenuPage(menu, "Record Ne
     }
 }
 
-void TASRecordingPage::OnPostBegin() {
-    if (!IsVisible()) return;
-
-    Bui::Title("Record New TAS", 0.095f, 1.25f);
+void TASRecordingPage::DrawTitle() {
+    Bui::Title(GetContext(), "Record New TAS", 0.095f, 1.25f);
 }
 
-void TASRecordingPage::OnDraw() {
+void TASRecordingPage::DrawContents() {
     if (!m_Menu) return;
 
     auto *engine = m_Menu->GetEngine();
@@ -755,15 +799,15 @@ void TASRecordingPage::OnDraw() {
 
     if (!canRecord) {
         const auto state = m_Menu->GetStatePresentation();
-        DrawStateLine(0.240f, state);
+        DrawStateLine(GetContext(), 0.240f, state);
 
         if (engine->IsPlaying() || engine->IsPendingPlay() ||
             engine->IsTranslating() || engine->IsPendingTranslate()) {
-            ToneText(kMenuTextX, 0.315f, "Cannot record: Stop current TAS first", TASMenuTone::Error);
+            ToneText(GetContext(), kMenuTextX, 0.315f, "Cannot record: Stop current TAS first", TASMenuTone::Error);
         } else if (engine->IsRecording() || engine->IsPendingRecord()) {
-            ToneText(kMenuTextX, 0.315f, "Recording in progress or pending", TASMenuTone::Warning);
-            MenuItemAt(kMenuButtonX, 0.420f, [&]() {
-                if (Bui::LevelButton("Stop Recording")) {
+            ToneText(GetContext(), kMenuTextX, 0.315f, "Recording in progress or pending", TASMenuTone::Warning);
+            MenuItemAt(GetContext(), kMenuButtonX, 0.420f, [&]() {
+                if (Bui::LevelButton(GetContext(), "Stop Recording")) {
                     StopRecording();
                 }
             });
@@ -779,34 +823,34 @@ void TASRecordingPage::OnDraw() {
 void TASRecordingPage::DrawRecordingControls() {
     if (!m_Menu) return;
 
-    TextBlock(kMenuTextX, 0.165f, "Project Settings", kMenuWidthFraction, 0.90f);
+    TextBlock(GetContext(), kMenuTextX, 0.165f, "Project Settings", kMenuWidthFraction, 0.90f);
 
-    MenuItemAt(0.355f, 0.225f, [&]() {
-        Bui::InputTextButton("Name", m_ProjectName, sizeof(m_ProjectName));
+    MenuItemAt(GetContext(), 0.355f, 0.225f, [&]() {
+        Bui::InputTextButton(GetContext(), "Name", m_ProjectName, sizeof(m_ProjectName));
     });
 
-    MenuItemAt(0.355f, 0.315f, [&]() {
-        Bui::InputTextButton("Author", m_AuthorName, sizeof(m_AuthorName));
+    MenuItemAt(GetContext(), 0.355f, 0.315f, [&]() {
+        Bui::InputTextButton(GetContext(), "Author", m_AuthorName, sizeof(m_AuthorName));
     });
 
-    MenuItemAt(0.355f, 0.405f, [&]() {
-        Bui::RadioButton("Level", &m_TargetLevelIndex, LEVEL_OPTIONS, LEVEL_COUNT);
+    MenuItemAt(GetContext(), 0.355f, 0.405f, [&]() {
+        Bui::RadioButton(GetContext(), "Level", &m_TargetLevelIndex, LEVEL_OPTIONS, LEVEL_COUNT);
     });
 
-    MenuItemAt(0.355f, 0.495f, [&]() {
-        Bui::InputFloatButton("Rate", &m_UpdateRate, 0.0f, 0.0f, "%.3f");
+    MenuItemAt(GetContext(), 0.355f, 0.495f, [&]() {
+        Bui::InputFloatButton(GetContext(), "Rate", &m_UpdateRate, 0.0f, 0.0f, "%.3f");
     });
 
-    MenuItemAt(0.355f, 0.585f, [&]() {
-        Bui::InputTextButton("Description", m_Description, sizeof(m_Description));
+    MenuItemAt(GetContext(), 0.355f, 0.585f, [&]() {
+        Bui::InputTextButton(GetContext(), "Description", m_Description, sizeof(m_Description));
     });
 }
 
 void TASRecordingPage::DrawGenerationOptions() {
     if (!m_Menu) return;
 
-    MenuItemAt(0.355f, 0.675f, [&]() {
-        Bui::YesNoButton("Frame Comments", &m_AddFrameComments);
+    MenuItemAt(GetContext(), 0.355f, 0.675f, [&]() {
+        Bui::YesNoButton(GetContext(), "Frame Comments", &m_AddFrameComments);
     });
 }
 
@@ -814,10 +858,10 @@ void TASRecordingPage::DrawStartButton() {
     if (!m_Menu) return;
 
     const std::string output = std::string("Output: ") + m_ProjectName;
-    ToneText(kMenuTextX, 0.745f, output, TASMenuTone::Muted, kMenuWidthFraction, 0.68f);
+    ToneText(GetContext(), kMenuTextX, 0.745f, output, TASMenuTone::Muted, kMenuWidthFraction, 0.68f);
 
-    MenuItemAt(kMenuButtonX, 0.785f, [&]() {
-        if (Bui::LevelButton("Start Recording")) {
+    MenuItemAt(GetContext(), kMenuButtonX, 0.785f, [&]() {
+        if (Bui::LevelButton(GetContext(), "Start Recording")) {
             StartRecording();
         }
     });
@@ -893,5 +937,5 @@ void TASRecordingPage::StopRecording() {
 
     engine->StopRecording();
     Log::Info("Recording stopped from recording page.");
-    m_Menu->OpenPrevPage();
+    m_Menu->OpenPage("TAS Projects");
 }

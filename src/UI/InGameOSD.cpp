@@ -32,15 +32,17 @@ constexpr KeyRow kKeyRows[] = {
 } // namespace
 
 InGameOSD::InGameOSD(const std::string &name, TASEngine *engine)
-    : Bui::Window(name), m_Engine(engine) {
+    : m_Name(name), m_Engine(engine) {
     if (!m_Engine) {
         throw std::runtime_error("InGameOSD requires a valid TASEngine instance.");
     }
     Hide();
 }
 
-ImGuiWindowFlags InGameOSD::GetFlags() {
-    return ImGuiWindowFlags_NoDecoration |
+void InGameOSD::Render() {
+    if (!m_Visible) return;
+
+    constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration |
         ImGuiWindowFlags_NoBackground |
         ImGuiWindowFlags_NoResize |
         ImGuiWindowFlags_NoMove |
@@ -49,9 +51,17 @@ ImGuiWindowFlags InGameOSD::GetFlags() {
         ImGuiWindowFlags_NoBringToFrontOnFocus |
         ImGuiWindowFlags_NoSavedSettings |
         ImGuiWindowFlags_AlwaysAutoResize;
+    const bool draw = ImGui::Begin(m_Name.c_str(), nullptr, flags);
+    try {
+        if (draw) DrawContents();
+    } catch (...) {
+        ImGui::End();
+        throw;
+    }
+    ImGui::End();
 }
 
-void InGameOSD::OnDraw() {
+void InGameOSD::DrawContents() {
     const ImVec2 &vpSize = ImGui::GetMainViewport()->Size;
     ImGui::SetWindowPos(ImVec2(vpSize.x * m_PosX, vpSize.y * m_PosY));
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, m_Opacity);

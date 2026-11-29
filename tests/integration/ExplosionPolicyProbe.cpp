@@ -4,65 +4,69 @@
 #include <cstdlib>
 #include <cstring>
 
+#include <BML/Engine.hpp>
+#include <BML/Gameplay.h>
 #include <BML/ScriptHelper.h>
+#include <BML/Timer.hpp>
 
 // Loaded only for an installed-game regression run. Never registered with CTest:
 // the test needs the existing game's behavior graphs and physics resources.
-class ExplosionPolicyProbe : public IMod {
+class ExplosionPolicyProbe final : public BML::Mod::Instance {
 public:
-    explicit ExplosionPolicyProbe(IBML *bml) : IMod(bml) {}
-    const char *GetID() override { return "ExplosionPolicyProbe"; }
-    const char *GetVersion() override { return "1"; }
-    const char *GetName() override { return "Explosion policy regression"; }
-    const char *GetAuthor() override { return "Ballance TAS Community"; }
-    const char *GetDescription() override { return "Checks loaded explosion graphs and ordinary debris."; }
-    DECLARE_BML_VERSION;
+    static BML::Mod::Definition Define() {
+        return {"ExplosionPolicyProbe", "Explosion policy regression", "1.0.0",
+                "Ballance TAS Community", "Checks loaded explosion graphs and ordinary debris.",
+                BML_VERSION, {}};
+    }
 
-    void OnLoad() override {
+    void OnLoad(const BML::Mod::Context &context) override {
+        m_Context = BML::Engine::BorrowContext(context).Take();
         if (const char *path = std::getenv("BALLANCE_EXPLOSION_PROBE_LOG")) {
             m_Log = std::fopen(path, "w");
         }
     }
 
-    void OnUnload() override {
+    void OnUnload(const BML::Mod::Context &) override {
         if (m_Log) std::fclose(m_Log);
         m_Log = nullptr;
     }
 
-    void OnPostStartMenu() override {
+    void OnPostStartMenu(const BML::Mod::Context &context) override {
         if (!m_Log) return;
-        m_BML->AddTimer(CKDWORD(5), [this]() {
-            auto *context = m_BML->GetCKContext();
+        m_LoadLevel = context.Timers().SetTimeoutTicks(5, [this]() {
             int level = 2;
-            m_BML->GetArrayByName("CurrentLevel")->SetElementValue(0, 0, &level);
-            auto *messages = context->GetMessageManager();
-            messages->SendMessageSingle(messages->AddMessageType((CKSTRING)"Load Level"), context->GetCurrentLevel());
-            messages->SendMessageSingle(messages->AddMessageType((CKSTRING)"Menu_Load"), m_BML->GetGroupByName("All_Sound"));
-            if (auto *black = m_BML->Get2dEntityByName("M_BlackScreen")) black->Show(CKHIDE);
-            auto *exit = ScriptHelper::FindFirstBB(m_BML->GetScriptByName("Menu_Main"), "Exit", false, 1, 0);
+            BML::Engine::FindObjectByName<CKDataArray>(*m_Context, "CurrentLevel")->SetElementValue(0, 0, &level);
+            auto *messages = m_Context->GetMessageManager();
+            messages->SendMessageSingle(messages->AddMessageType((CKSTRING)"Load Level"), m_Context->GetCurrentLevel());
+            messages->SendMessageSingle(messages->AddMessageType((CKSTRING)"Menu_Load"), BML::Engine::FindObjectByName<CKGroup>(*m_Context, "All_Sound"));
+            if (auto *black = BML::Engine::FindObjectByName<CK2dEntity>(*m_Context, "M_BlackScreen")) black->Show(CKHIDE);
+            auto *exit = ScriptHelper::FindFirstBB(BML::Engine::FindObjectByName<CKBehavior>(*m_Context, "Menu_Main"), "Exit", false, 1, 0);
             exit->ActivateInput(0);
             exit->Activate();
-        });
+        }).Take();
     }
 
-    void OnPhysicalize(CK3dEntity *target, CKBOOL, float, float, float, const char *, CKBOOL, CKBOOL, CKBOOL,
-                       float, float, const char *, VxVector, int, CKMesh **, int, VxVector *, float *, int,
-                       CKMesh **) override {
-        if (!m_Log || !m_Started || m_Done || !target || !target->GetName()) return;
+    void OnPhysicalize(const BML::Mod::Context &context, const BML::Mod::PhysicalizeEvent &event) override {
+        if (!m_Log || !m_Started || m_Done) return;
+        auto borrowed = BML::Engine::BorrowObject<CK3dEntity>(context, event.Target);
+        if (!borrowed || !borrowed.Value()->GetName()) return;
+        auto *target = borrowed.Value();
         char prefix[64];
         std::snprintf(prefix, sizeof(prefix), "Ball_%s_piece", m_Types[m_Phase]);
         if (!std::strncmp(target->GetName(), prefix, std::strlen(prefix))) ++m_Spawned;
     }
 
-    void OnProcess() override {
-        if (!m_Log || m_Done || !m_BML->IsPlaying() || ++m_Ticks < 4000) return;
+    void OnProcess(const BML::Mod::Context &context) override {
+        BML::Gameplay::State state{sizeof(state)};
+        if (!m_Log || m_Done || BML::Gameplay::ReadState(state) != BML_OK ||
+            !state.Playing || ++m_Ticks < 4000) return;
         if (!m_Started) {
             CheckGraph(m_Types[m_Phase]);
             char name[64];
             std::snprintf(name, sizeof(name), "Ball_Explosion_%s", m_Types[m_Phase]);
             m_Spawned = 0;
             m_Started = true;
-            if (auto *script = m_BML->GetScriptByName(name)) {
+            if (auto *script = BML::Engine::FindObjectByName<CKBehavior>(*m_Context, name)) {
                 script->ActivateInput(0);
                 script->Activate();
             }
@@ -74,7 +78,7 @@ public:
             m_Done = true;
             std::fprintf(m_Log, "RESULT checks=%u failures=%u\n", m_Checks, m_Failures);
             std::fflush(m_Log);
-            m_BML->ExitGame();
+            (void)BML::Gameplay::ExitGame(context);
         } else {
             m_Started = false;
             m_Ticks = 3999;
@@ -92,7 +96,7 @@ private:
     void CheckGraph(const char *type) {
         char name[64];
         std::snprintf(name, sizeof(name), "Ball_Explosion_%s", type);
-        auto *script = m_BML->GetScriptByName(name);
+        auto *script = BML::Engine::FindObjectByName<CKBehavior>(*m_Context, name);
         Check(script != nullptr, name);
         if (!script) return;
         auto *block = ScriptHelper::FindFirstBB(script, "Set Position");
@@ -113,7 +117,7 @@ private:
         ExplosionPolicy policy;
         policy.Register(script);
         policy.Register(script);
-        auto *context = m_BML->GetCKContext();
+        auto *context = m_Context;
         const int objects = context->GetObjectCount();
         for (int repeat = 0; repeat < 2; ++repeat) {
             policy.Apply(context, true);
@@ -137,11 +141,12 @@ private:
         policy.Forget();
     }
 
+    CKContext *m_Context = nullptr;
+    BML::Timer::Registration m_LoadLevel;
     const char *m_Types[3] = {"Wood", "Paper", "Stone"};
     FILE *m_Log = nullptr;
     unsigned m_Checks = 0, m_Failures = 0, m_Ticks = 0, m_Phase = 0, m_Spawned = 0;
     bool m_Started = false, m_Done = false;
 };
 
-MOD_EXPORT IMod *BMLEntry(IBML *bml) { return new ExplosionPolicyProbe(bml); }
-MOD_EXPORT void BMLExit(IMod *mod) { delete mod; }
+BML_DEFINE_MOD(ExplosionPolicyProbe, ExplosionPolicyProbe::Define)

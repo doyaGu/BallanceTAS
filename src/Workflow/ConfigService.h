@@ -1,6 +1,7 @@
 #pragma once
 
-#include <BML/BMLAll.h>
+#include <BML/Config.hpp>
+#include <CKEnums.h>
 
 #include <string>
 #include <vector>
@@ -28,7 +29,7 @@ struct StartupConfig {
     bool autoLoad = true;
 };
 
-/// Owns all BML IProperty* config registrations and provides typed accessors.
+/// Tracks the Mod's BML configuration properties and provides typed accessors.
 ///
 /// Publishes ConfigChangedEvent on the EventBus when any property is modified.
 /// Created during OnLoad (before Initialize) since BML config registration
@@ -36,29 +37,29 @@ struct StartupConfig {
 class ConfigService {
 public:
     /// Register all config properties with BML. Call in OnLoad().
-    void RegisterProperties(IConfig *config);
+    void RegisterProperties(const BML::Config::View &config);
 
     /// Wire the EventBus for change notifications. Call during Initialize().
     void SetEventBus(EventBus *bus) { m_EventBus = bus; }
 
     /// Called from BallanceTAS::OnModifyConfig to dispatch typed change events.
-    void OnPropertyChanged(const char *category, const char *key, IProperty *prop);
+    void OnPropertyChanged(const BML::Mod::ConfigEvent &event);
 
     // --- TAS Settings ---
-    bool IsEnabled() const         { return m_Enabled && m_Enabled->GetBoolean(); }
-    bool IsValidation() const      { return m_Validation && m_Validation->GetBoolean(); }
-    bool IsAutoRestart() const     { return m_AutoRestart && m_AutoRestart->GetBoolean(); }
-    bool PreserveLevelHistory() const { return m_PreserveLevelHistory && m_PreserveLevelHistory->GetBoolean(); }
-    bool IsStopOnFinish() const    { return m_StopOnFinish && m_StopOnFinish->GetBoolean(); }
+    bool IsEnabled() const         { return m_Enabled.Get<bool>(); }
+    bool IsValidation() const      { return m_Validation.Get<bool>(); }
+    bool IsAutoRestart() const     { return m_AutoRestart.Get<bool>(); }
+    bool PreserveLevelHistory() const { return m_PreserveLevelHistory.Get<bool>(); }
+    bool IsStopOnFinish() const    { return m_StopOnFinish.Get<bool>(); }
     /// Playback frame up to which rendering is skipped; 0 when off.
     int GetSkipRenderUntilFrame() const {
-        const int frame = m_SkipRenderUntilFrame ? m_SkipRenderUntilFrame->GetInteger() : 0;
+        const int frame = m_SkipRenderUntilFrame.Get<int32_t>();
         return frame > 0 ? frame : 0;
     }
-    CKKEYBOARD GetStopKey() const  { return m_StopKey ? m_StopKey->GetKey() : CKKEY_F3; }
+    CKKEYBOARD GetStopKey() const  { return static_cast<CKKEYBOARD>(m_StopKey.Get<uint32_t>(CKKEY_F3)); }
 
     // --- Recording ---
-    int GetMaxFrames() const { return m_RecordingMaxFrames ? m_RecordingMaxFrames->GetInteger() : 1000000; }
+    int GetMaxFrames() const { return m_RecordingMaxFrames.Get<int32_t>(1000000); }
 
     // --- Startup Script ---
     StartupConfig GetStartupConfig() const;
@@ -68,39 +69,39 @@ public:
     void SetStartupProjectChoices(const std::vector<std::string> &projectNames);
 
     // --- OSD ---
-    bool IsOSDVisible() const { return m_ShowOSD && m_ShowOSD->GetBoolean(); }
+    bool IsOSDVisible() const { return m_ShowOSD.Get<bool>(); }
     OSDConfig GetOSDConfig() const;
 
 private:
     EventBus *m_EventBus = nullptr;
 
     // TAS
-    IProperty *m_Enabled = nullptr;
-    IProperty *m_Validation = nullptr;
-    IProperty *m_AutoRestart = nullptr;
-    IProperty *m_PreserveLevelHistory = nullptr;
-    IProperty *m_StopOnFinish = nullptr;
-    IProperty *m_SkipRenderUntilFrame = nullptr;
-    IProperty *m_StopKey = nullptr;
+    BML::Config::Property m_Enabled;
+    BML::Config::Property m_Validation;
+    BML::Config::Property m_AutoRestart;
+    BML::Config::Property m_PreserveLevelHistory;
+    BML::Config::Property m_StopOnFinish;
+    BML::Config::Property m_SkipRenderUntilFrame;
+    BML::Config::Property m_StopKey;
 
     // Recording
-    IProperty *m_RecordingMaxFrames = nullptr;
+    BML::Config::Property m_RecordingMaxFrames;
 
     // Startup Script
-    IProperty *m_StartupScriptEnabled = nullptr;
-    IProperty *m_StartupScriptProject = nullptr;
-    IProperty *m_StartupLevel = nullptr;
-    IProperty *m_AutoLoadStartupScript = nullptr;
+    BML::Config::Property m_StartupScriptEnabled;
+    BML::Config::Property m_StartupScriptProject;
+    BML::Config::Property m_StartupLevel;
+    BML::Config::Property m_AutoLoadStartupScript;
 
     // OSD
-    IProperty *m_ShowOSD = nullptr;
-    IProperty *m_ShowOSDStatus = nullptr;
-    IProperty *m_ShowOSDBall = nullptr;
-    IProperty *m_ShowOSDInput = nullptr;
-    IProperty *m_ShowOSDValidation = nullptr;
-    IProperty *m_ShowOSDWatches = nullptr;
-    IProperty *m_OSDPositionX = nullptr;
-    IProperty *m_OSDPositionY = nullptr;
-    IProperty *m_OSDOpacity = nullptr;
-    IProperty *m_OSDScale = nullptr;
+    BML::Config::Property m_ShowOSD;
+    BML::Config::Property m_ShowOSDStatus;
+    BML::Config::Property m_ShowOSDBall;
+    BML::Config::Property m_ShowOSDInput;
+    BML::Config::Property m_ShowOSDValidation;
+    BML::Config::Property m_ShowOSDWatches;
+    BML::Config::Property m_OSDPositionX;
+    BML::Config::Property m_OSDPositionY;
+    BML::Config::Property m_OSDOpacity;
+    BML::Config::Property m_OSDScale;
 };

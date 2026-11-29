@@ -16,9 +16,12 @@
 include(FetchContent)
 
 if(BUILD_MOD)
-    add_library(ExplosionPolicyProbe MODULE EXCLUDE_FROM_ALL integration/ExplosionPolicyProbe.cpp)
-    target_link_libraries(ExplosionPolicyProbe PRIVATE tas_game)
-    set_target_properties(ExplosionPolicyProbe PROPERTIES PREFIX "" SUFFIX ".bmodp")
+    bml_add_mod(ExplosionPolicyProbe
+        integration/ExplosionPolicyProbe.cpp
+        "${TAS_SOURCE_DIR}/Game/ExplosionPolicy.cpp")
+    target_include_directories(ExplosionPolicyProbe PRIVATE "${TAS_SOURCE_DIR}/Game")
+    target_link_libraries(ExplosionPolicyProbe PRIVATE BML::Engine)
+    set_target_properties(ExplosionPolicyProbe PROPERTIES EXCLUDE_FROM_ALL TRUE)
 endif()
 FetchContent_Declare(
         googletest
@@ -28,6 +31,7 @@ FetchContent_Declare(
 
 # For Windows: Prevent overriding the parent project's compiler/linker settings
 set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+set(INSTALL_GTEST OFF CACHE BOOL "Install the GoogleTest dependency")
 FetchContent_MakeAvailable(googletest)
 
 # ---------------------------------------------------------------------------
@@ -180,6 +184,8 @@ add_test(NAME AsyncTaskTest       COMMAND AsyncTaskTest)
 add_test(NAME LuaRuntimeTest      COMMAND LuaRuntimeTest)
 
 if(BUILD_MOD)
+
+
     add_tas_test(TasHostAbiTest
         SOURCES TasHostAbiTest.cpp
     )
@@ -205,7 +211,7 @@ if(BUILD_MOD)
     add_test(NAME ScriptContextManagerTest COMMAND ScriptContextManagerTest)
     set_tests_properties(ScriptContextManagerTest PROPERTIES
         ENVIRONMENT_MODIFICATION
-            "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
     )
 
     add_tas_test(InputSystemTest
@@ -217,7 +223,7 @@ if(BUILD_MOD)
     add_test(NAME InputSystemTest COMMAND InputSystemTest)
     set_tests_properties(InputSystemTest PROPERTIES
         ENVIRONMENT_MODIFICATION
-            "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
     )
 
     add_tas_test(RecordFileIOTest
@@ -231,12 +237,12 @@ if(BUILD_MOD)
     if(VIRTOOLS_SDK_RUNTIME_DIR)
         set_tests_properties(RecordFileIOTest PROPERTIES
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:${VIRTOOLS_SDK_RUNTIME_DIR};PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+                "PATH=path_list_prepend:${VIRTOOLS_SDK_RUNTIME_DIR};PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
         )
     else()
         set_tests_properties(RecordFileIOTest PROPERTIES
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
         )
     endif()
 
@@ -252,7 +258,7 @@ if(BUILD_MOD)
     add_test(NAME SharedBufferTest COMMAND SharedBufferTest)
     set_tests_properties(SharedBufferTest PROPERTIES
         ENVIRONMENT_MODIFICATION
-            "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
     )
 
     add_tas_test(LuaApiMathTest
@@ -274,12 +280,12 @@ if(BUILD_MOD)
     if(VIRTOOLS_SDK_RUNTIME_DIR)
         set_tests_properties(LuaApiMathTest PROPERTIES
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:${VIRTOOLS_SDK_RUNTIME_DIR};PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+                "PATH=path_list_prepend:${VIRTOOLS_SDK_RUNTIME_DIR};PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
         )
     else()
         set_tests_properties(LuaApiMathTest PROPERTIES
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
         )
     endif()
 
@@ -302,7 +308,7 @@ target_compile_definitions(LuaSchedulerTest PRIVATE
     add_test(NAME LuaSchedulerTest COMMAND LuaSchedulerTest)
     set_tests_properties(LuaSchedulerTest PROPERTIES
         ENVIRONMENT_MODIFICATION
-            "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
     )
 
     add_tas_test(TASMenuPresentationTest
@@ -318,12 +324,12 @@ target_compile_definitions(LuaSchedulerTest PRIVATE
     if(VIRTOOLS_SDK_RUNTIME_DIR)
         set_tests_properties(TASMenuPresentationTest PROPERTIES
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:${VIRTOOLS_SDK_RUNTIME_DIR};PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+                "PATH=path_list_prepend:${VIRTOOLS_SDK_RUNTIME_DIR};PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
         )
     else()
         set_tests_properties(TASMenuPresentationTest PROPERTIES
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
         )
     endif()
 
@@ -355,12 +361,12 @@ target_compile_definitions(LuaSchedulerTest PRIVATE
     if(VIRTOOLS_SDK_RUNTIME_DIR)
         set_tests_properties(StartupProjectManagerTest PROPERTIES
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:${VIRTOOLS_SDK_RUNTIME_DIR};PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+                "PATH=path_list_prepend:${VIRTOOLS_SDK_RUNTIME_DIR};PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
         )
     else()
         set_tests_properties(StartupProjectManagerTest PROPERTIES
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
         )
     endif()
 
@@ -377,17 +383,17 @@ target_compile_definitions(LuaSchedulerTest PRIVATE
             CK2
     )
     target_include_directories(RecordPlayerEditTest PRIVATE "${TAS_SOURCE_DIR}/Game" "${TAS_SOURCE_DIR}/Workflow")
-    target_link_libraries(RecordPlayerEditTest PRIVATE BML)
+    target_link_libraries(RecordPlayerEditTest PRIVATE BML::BML)
     add_test(NAME RecordPlayerEditTest COMMAND RecordPlayerEditTest)
     if(VIRTOOLS_SDK_RUNTIME_DIR)
         set_tests_properties(RecordPlayerEditTest PROPERTIES
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:${VIRTOOLS_SDK_RUNTIME_DIR};PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+                "PATH=path_list_prepend:${VIRTOOLS_SDK_RUNTIME_DIR};PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
         )
     else()
         set_tests_properties(RecordPlayerEditTest PROPERTIES
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
         )
     endif()
 
@@ -403,12 +409,12 @@ target_compile_definitions(LuaSchedulerTest PRIVATE
     if(VIRTOOLS_SDK_RUNTIME_DIR)
         set_tests_properties(ValidationServiceTest PROPERTIES
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:${VIRTOOLS_SDK_RUNTIME_DIR};PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+                "PATH=path_list_prepend:${VIRTOOLS_SDK_RUNTIME_DIR};PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
         )
     else()
         set_tests_properties(ValidationServiceTest PROPERTIES
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML>"
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:CK2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:VxMath>;PATH=path_list_prepend:$<TARGET_FILE_DIR:BML::BML>"
         )
     endif()
 endif()

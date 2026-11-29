@@ -179,8 +179,8 @@ struct EventTypeTraits<PostLifeUpEvent> {
 
 /** Published by ConfigService when any config property changes at runtime. */
 struct ConfigChangedEvent {
-    const char *category = nullptr;
-    const char *key = nullptr;
+    std::string category;
+    std::string key;
 };
 
 /** Published when a TAS operation state changes (recording/playback/idle). */

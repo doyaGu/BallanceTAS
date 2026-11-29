@@ -29,7 +29,7 @@ bool UIManager::Initialize() {
 
     // Create and initialize TAS menu
     try {
-        m_TASMenu = std::make_unique<TASMenu>(m_Engine);
+        m_TASMenu = std::make_unique<TASMenu>(m_Engine->GetGameInterface()->GetModContext(), m_Engine);
         m_TASMenu->Init();
         Log::Info("TAS Menu initialized.");
     } catch (const std::exception &e) {
@@ -104,9 +104,6 @@ void UIManager::Process() {
 
 void UIManager::Render() {
     if (!m_Initialized || !m_Engine || m_Engine->IsShuttingDown()) return;
-
-    // Use Bui's ImGui context scope for proper rendering
-    Bui::ImGuiContextScope scope;
 
     // Render TAS menu
     if (m_TASMenu) {

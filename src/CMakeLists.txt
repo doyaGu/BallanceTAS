@@ -91,7 +91,8 @@ add_library(tas_game STATIC
         Game/Hook.h
 )
 target_link_libraries(tas_game
-        PUBLIC  tas_core BML CK2 VxMath minhook
+        PUBLIC  tas_core BML::Engine minhook
+        PRIVATE BML::ImGui
 )
 set_target_properties(tas_game PROPERTIES FOLDER "TAS/Modules")
 
@@ -152,7 +153,7 @@ add_library(tas_features STATIC
 )
 target_link_libraries(tas_features
         PUBLIC  tas_core tas_game tas_scripting
-        PRIVATE yyjson zip fmt::fmt
+        PRIVATE yyjson zip fmt::fmt BML::ImGui
 )
 set_target_properties(tas_features PROPERTIES FOLDER "TAS/Modules")
 
@@ -215,14 +216,14 @@ add_library(tas_ui STATIC
 )
 target_link_libraries(tas_ui
         PUBLIC  tas_core
-        PRIVATE tas_features BML
+        PRIVATE tas_features BML::ImGui
 )
 set_target_properties(tas_ui PROPERTIES FOLDER "TAS/Modules")
 
 # ── Final shared library (.bmodp) ────────────────────────────────────────────
 #    BML mod entry point – assembles all modules into the loadable plugin DLL.
 # ─────────────────────────────────────────────────────────────────────────────
-add_library(BallanceTAS SHARED
+bml_add_mod(BallanceTAS
         BMLLogSink.h
         BallanceTAS.h               BallanceTAS.cpp
 )
@@ -241,12 +242,14 @@ target_link_libraries(BallanceTAS
         tas_features
         tas_lua_bindings
         tas_ui
+        BML::Engine
+        BML::ImGui
 )
 
 target_compile_options(BallanceTAS PRIVATE
         $<$<CXX_COMPILER_ID:MSVC>:/Zc:char8_t->
 )
 
-set_target_properties(BallanceTAS PROPERTIES SUFFIX ".bmodp")
+bml_install_mod(BallanceTAS)
 
 endif() # BUILD_MOD

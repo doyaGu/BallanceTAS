@@ -5,7 +5,8 @@
 #include <optional>
 #include <string>
 
-#include <BML/Bui.h>
+#include <imgui.h>
+#include <VxVector.h>
 
 class TASEngine;
 
@@ -25,14 +26,12 @@ enum class OSDPanel {
  * @class InGameOSD
  * @brief In-game HUD for TAS work: everything it shows is read once per game frame.
  */
-class InGameOSD : public Bui::Window {
+class InGameOSD {
 public:
     InGameOSD(const std::string &name, TASEngine *engine);
-    ~InGameOSD() override = default;
-
-    // --- Window Overrides ---
-    ImGuiWindowFlags GetFlags() override;
-    void OnDraw() override;
+    void Show() { m_Visible = true; }
+    void Hide() { m_Visible = false; }
+    void Render();
 
     /**
      * @brief Reads this frame's state. Call once per game frame while the OSD is shown.
@@ -57,6 +56,7 @@ private:
     static constexpr int kTimelineFuture = 10;
     static constexpr size_t kKeyHistoryFrames = kTimelinePast + 1;
 
+    void DrawContents();
     void DrawStatusPanel();
     void DrawBallPanel();
     void DrawInputPanel();
@@ -68,7 +68,9 @@ private:
     void UpdateInputHistory();
     int ReadGameKeys() const;
 
+    std::string m_Name;
     TASEngine *m_Engine;
+    bool m_Visible = false;
 
     std::array<bool, 5> m_PanelVisible = {true, true, true, true, true};
 

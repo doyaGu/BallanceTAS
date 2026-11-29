@@ -6,7 +6,8 @@
 #include <functional>
 #include <optional>
 
-#include <BML/InputHook.h>
+#include <BML/Engine.hpp>
+#include <BML/Timer.hpp>
 
 #include "physics_RT.h"
 #include "PhysicsDeterminism.h"
@@ -25,7 +26,6 @@ enum class UIMode;
 class BallanceTAS;
 class CKIpionManager;
 class UIManager;
-class IBML;
 
 /**
  * @class GameInterface
@@ -55,10 +55,11 @@ public:
     // ========================================
     // Core & Manager Access
     // ========================================
+    const BML::Mod::Context &GetModContext() const { return m_Context; }
     CKContext *GetCKContext() const override { return m_CKContext; }
     CKRenderContext *GetRenderContext() const override { return m_RenderContext; }
     CKTimeManager *GetTimeManager() const override { return m_TimeManager; }
-    InputHook *GetInputManager() const { return m_InputManager; }
+    CKInputManager *GetInputManager() const override { return m_InputManager; }
     CKIpionManager *GetIpionManager() const { return m_IpionManager; }
     UIManager *GetUIManager() const;
 
@@ -232,6 +233,7 @@ public:
     void SetUIMode(UIMode mode);
     void PrintMessage(const char *message) const;
     void SkipRenderForTicks(size_t ticks);
+    void OnOpenMenu();
     void OnCloseMenu();
 
     // ========================================
@@ -271,12 +273,13 @@ private:
     // Core Managers
     // ========================================
     BallanceTAS *m_Mod = nullptr;
-    IBML *m_BML = nullptr;
+    BML::Mod::Context m_Context;
+    std::vector<BML::Timer::Registration> m_Timers;
 
     CKContext *m_CKContext = nullptr;
     CKRenderContext *m_RenderContext = nullptr;
     CKTimeManager *m_TimeManager = nullptr;
-    InputHook *m_InputManager = nullptr;
+    CKInputManager *m_InputManager = nullptr;
     CKIpionManager *m_IpionManager = nullptr;
 
     // ========================================

@@ -17,7 +17,7 @@
 Recorder::Recorder(TASEngine *engine)
     : m_Engine(engine) {
     if (!m_Engine) {
-        throw std::runtime_error("Recorder requires valid TASEngine, BallanceTAS, and IBML instances.");
+        throw std::runtime_error("Recorder requires valid TASEngine and BallanceTAS instances.");
     }
 
     // Reserve space for better performance

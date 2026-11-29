@@ -2,7 +2,7 @@
 
 #include <memory>
 
-#include <BML/BMLAll.h>
+#include <BML/Engine.hpp>
 
 #include "ConfigService.h"
 #include "ExplosionPolicy.h"
@@ -30,105 +30,87 @@ class PlayerHostBridge;
  * 4. Driving the core engine's Tick() and UI Render() methods every frame.
  * 5. Coordinating between TAS logic and UI systems.
  */
-class BallanceTAS : public IMod {
+class BallanceTAS final : public BML::Mod::Instance {
 public:
-    explicit BallanceTAS(IBML *bml);
+    BallanceTAS();
     ~BallanceTAS() override;
-
-    //================================================================
-    // IMod Interface Implementation
-    //================================================================
-
-    const char *GetID() override { return "BallanceTAS"; }
-    const char *GetVersion() override { return "2.0.0-beta.1"; }
-    const char *GetName() override { return "Ballance TAS"; }
-    const char *GetAuthor() override { return "Ballance TAS Community"; }
-
-    const char *GetDescription() override {
-        return "A tool-assisted speedrun framework for Ballance.";
-    }
-
-    DECLARE_BML_VERSION;
+    static BML::Mod::Definition Define();
 
     // Core lifecycle methods
-    void OnLoad() override;
-    void OnUnload() override;
+    void OnLoad(const BML::Mod::Context &) override;
+    void OnUnload(const BML::Mod::Context &) override;
 
     // Per-frame processing
-    void OnProcess() override;
+    void OnProcess(const BML::Mod::Context &) override;
 
     // Configuration handling
-    void OnModifyConfig(const char *category, const char *key, IProperty *prop) override;
-
-    void OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName, CK_CLASSID filterClass,
-                      CKBOOL addToScene, CKBOOL reuseMeshes, CKBOOL reuseMaterials, CKBOOL dynamic,
-                      XObjectArray *objArray, CKObject *masterObj) override;
-    void OnLoadScript(const char *filename, CKBehavior *script) override;
+    void OnModifyConfig(const BML::Mod::Context &, const BML::Mod::ConfigEvent &event) override;
+    void OnLoadObject(const BML::Mod::Context &, const BML::Mod::LoadObjectEvent &event) override;
+    void OnLoadScript(const BML::Mod::Context &, const BML::Mod::LoadScriptEvent &event) override;
 
     //================================================================
     // Game Event Forwarding
     //================================================================
 
-    void OnPreStartMenu() override;
-    void OnPostStartMenu() override;
+    void OnPreStartMenu(const BML::Mod::Context &) override;
+    void OnPostStartMenu(const BML::Mod::Context &) override;
 
-    void OnExitGame() override;
+    void OnExitGame(const BML::Mod::Context &) override;
 
-    void OnPreLoadLevel() override;
-    void OnPostLoadLevel() override;
+    void OnPreLoadLevel(const BML::Mod::Context &) override;
+    void OnPostLoadLevel(const BML::Mod::Context &) override;
 
-    void OnStartLevel() override;
+    void OnStartLevel(const BML::Mod::Context &) override;
 
-    void OnPreResetLevel() override;
-    void OnPostResetLevel() override;
+    void OnPreResetLevel(const BML::Mod::Context &) override;
+    void OnPostResetLevel(const BML::Mod::Context &) override;
 
-    void OnPauseLevel() override;
-    void OnUnpauseLevel() override;
+    void OnPauseLevel(const BML::Mod::Context &) override;
+    void OnUnpauseLevel(const BML::Mod::Context &) override;
 
-    void OnPreExitLevel() override;
-    void OnPostExitLevel() override;
+    void OnPreExitLevel(const BML::Mod::Context &) override;
+    void OnPostExitLevel(const BML::Mod::Context &) override;
 
-    void OnPreNextLevel() override;
-    void OnPostNextLevel() override;
+    void OnPreNextLevel(const BML::Mod::Context &) override;
+    void OnPostNextLevel(const BML::Mod::Context &) override;
 
-    void OnDead() override;
+    void OnDead(const BML::Mod::Context &) override;
 
-    void OnPreEndLevel() override;
-    void OnPostEndLevel() override;
+    void OnPreEndLevel(const BML::Mod::Context &) override;
+    void OnPostEndLevel(const BML::Mod::Context &) override;
 
-    void OnCounterActive() override;
-    void OnCounterInactive() override;
+    void OnCounterActive(const BML::Mod::Context &) override;
+    void OnCounterInactive(const BML::Mod::Context &) override;
 
-    void OnBallNavActive() override;
-    void OnBallNavInactive() override;
+    void OnBallNavActive(const BML::Mod::Context &) override;
+    void OnBallNavInactive(const BML::Mod::Context &) override;
 
-    void OnCamNavActive() override;
-    void OnCamNavInactive() override;
+    void OnCamNavActive(const BML::Mod::Context &) override;
+    void OnCamNavInactive(const BML::Mod::Context &) override;
 
-    void OnBallOff() override;
+    void OnBallOff(const BML::Mod::Context &) override;
 
-    void OnPreCheckpointReached() override;
-    void OnPostCheckpointReached() override;
+    void OnPreCheckpointReached(const BML::Mod::Context &) override;
+    void OnPostCheckpointReached(const BML::Mod::Context &) override;
 
-    void OnLevelFinish() override;
+    void OnLevelFinish(const BML::Mod::Context &) override;
 
-    void OnGameOver() override;
+    void OnGameOver(const BML::Mod::Context &) override;
 
-    void OnExtraPoint() override;
+    void OnExtraPoint(const BML::Mod::Context &) override;
 
-    void OnPreSubLife() override;
-    void OnPostSubLife() override;
+    void OnPreSubLife(const BML::Mod::Context &) override;
+    void OnPostSubLife(const BML::Mod::Context &) override;
 
-    void OnPreLifeUp() override;
-    void OnPostLifeUp() override;
+    void OnPreLifeUp(const BML::Mod::Context &) override;
+    void OnPostLifeUp(const BML::Mod::Context &) override;
 
     //================================================================
     // Public Accessors
     //================================================================
 
-    IBML *GetBML() const { return m_BML; }
-    ILogger *GetLogger() const { return m_Logger; }
-    InputHook *GetInputManager() const { return m_InputManager; }
+    const BML::Mod::Context &GetModContext() const { return m_Context; }
+    CKContext *GetCKContext() const { return m_CKContext; }
     UIManager *GetUIManager() const { return m_UIManager.get(); }
     TASEngine *GetEngine() const { return m_Engine.get(); }
     EventBus *GetEventBus() const { return m_EventBus.get(); }
@@ -219,17 +201,16 @@ private:
     size_t m_ProjectPollFrames = 0;
     size_t m_ProjectChoicesGeneration = 0;
 
-    ILogger *m_Logger = nullptr;
-    InputHook *m_InputManager = nullptr;
+    BML::Mod::Context m_Context;
+    CKContext *m_CKContext = nullptr;
 
     // Owns the BML->ILogSink adapter so its lifetime exceeds Log::Shutdown
     std::unique_ptr<BMLLogSink> m_LogSink;
 
-    CK2dEntity *m_Level01 = nullptr;
-    CKBehavior *m_ExitStart = nullptr;
-    CKBehavior *m_ExitMain = nullptr;
+    BML_ObjectRef m_Level01{};
+    BML_ObjectRef m_ExitStart{};
 
-    // Owns all BML IProperty* config registrations.
+    // Holds BML configuration handles.
     ConfigService m_ConfigService;
     ExplosionPolicy m_ExplosionPolicy;
 };

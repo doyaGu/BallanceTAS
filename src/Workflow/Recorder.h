@@ -12,7 +12,6 @@
 // Forward declarations
 class TASEngine;
 class EventManager;
-class IBML;
 class BallanceTAS;
 struct GenerationOptions;
 

@@ -34,11 +34,12 @@ BallanceTAS is a framework that enables creators to develop precise, reproducibl
 ### System Requirements
 - Windows 10 or later
 - Ballance game installation
-- BML+ 0.3.13 installed (the build SDK and game runtime must be ABI-compatible)
+- BallancePlayer Win32 with a BML+ 0.4 build that supports prerelease Mod versions
+- The Virtools x86 BML+ SDK and the same Virtools 2.1 SDK used to build the host
 
 ### Development Requirements
-- Modern C++ compiler with C++20 support (Visual Studio 2019/2022 recommended)
-- CMake 3.14 or later
+- Visual Studio 2022 with C++20 and the Win32 build tools
+- CMake 3.25 or later
 - Git
 
 ### Dependencies
@@ -60,13 +61,13 @@ git clone <repository-url>
 cd BallanceTAS
 
 # Configure with CMake
-cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DCMAKE_PREFIX_PATH="path/to/BML-SDK" -DVIRTOOLS_SDK_PATH="path/to/Virtools-SDK"
 
 # Build the project
 cmake --build build --config Release
 
 # Install (default: ./install directory)
-cmake --install build
+cmake --install build --config Release
 ```
 
 ### Verification
@@ -107,7 +108,7 @@ The legacy log-driven runner remains useful for two-run validation comparison;
 ### Setting Up the Framework
 
 1. Ensure Ballance game with BML mod loader is installed
-2. Place the compiled `BallanceTAS.bmodp` in the BML plugins directory
+2. Copy `BallanceTAS.bmodp` and `BallanceTAS.bmodp.abi.json` from the installed `Mods` directory to `ModLoader/Mods`
 3. Launch Ballance game
 4. Access TAS functionality through the available interfaces
 

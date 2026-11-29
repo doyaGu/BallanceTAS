@@ -1,8 +1,10 @@
 #include "BallanceTAS.h"
 
+#include <algorithm>
 #include <cstring>
 
-#include <BML/Bui.h>
+#include <BML/Bui/ImGui.hpp>
+#include <BML/UI.h>
 #include <BML/ScriptHelper.h>
 
 #include "physics_RT.h"
@@ -42,23 +44,14 @@ static void PublishEngineEvent(BallanceTAS *mod, const Event &event) {
     }
 }
 
-// Global instance pointer required by BML
-BallanceTAS *g_Mod;
+BML_DEFINE_MOD(BallanceTAS, BallanceTAS::Define)
 
-// BML entry and exit points
-MOD_EXPORT IMod *BMLEntry(IBML *bml) {
-    g_Mod = new BallanceTAS(bml);
-    return g_Mod;
+BML::Mod::Definition BallanceTAS::Define() {
+    return {"BallanceTAS", "Ballance TAS", "2.0.0-beta.1", "Ballance TAS Community",
+            "A tool-assisted speedrun framework for Ballance.", BML_VERSION, {}};
 }
 
-MOD_EXPORT void BMLExit(IMod *mod) {
-    delete static_cast<BallanceTAS *>(mod);
-    g_Mod = nullptr;
-}
-
-BallanceTAS::BallanceTAS(IBML *bml) : IMod(bml) {
-    m_Logger = IMod::GetLogger();
-}
+BallanceTAS::BallanceTAS() = default;
 
 BallanceTAS::~BallanceTAS() {
     // Ensure shutdown is called even if OnUnload isn't (e.g., forceful exit)
@@ -69,18 +62,17 @@ BallanceTAS::~BallanceTAS() {
     // Shutdown global logger system (safe to call multiple times)
     Log::Shutdown();
 
-    m_Logger = nullptr;
 }
 
-void BallanceTAS::OnLoad() {
+void BallanceTAS::OnLoad(const BML::Mod::Context &context) {
+    m_Context = context;
+    m_CKContext = BML::Engine::BorrowContext(context).Take();
     // Initialize global logger system via the BML adapter
-    m_LogSink = std::make_unique<BMLLogSink>(GetLogger());
+    m_LogSink = std::make_unique<BMLLogSink>(context);
     Log::Initialize(m_LogSink.get());
 
     // --- 1. Initialize Configuration ---
-    m_ConfigService.RegisterProperties(GetConfig());
-
-    m_InputManager = m_BML->GetInputManager();
+    m_ConfigService.RegisterProperties(context.Config());
 
     InitPhysicsAddresses();
 
@@ -106,10 +98,9 @@ void BallanceTAS::OnLoad() {
     }
 }
 
-void BallanceTAS::OnUnload() {
-    m_ExplosionPolicy.Forget();
-    // Shutdown framework
+void BallanceTAS::OnUnload(const BML::Mod::Context &) {
     Shutdown();
+    m_ExplosionPolicy.Forget();
 
     DisableGameHooks();
     m_HookManager.reset();
@@ -121,9 +112,12 @@ void BallanceTAS::OnUnload() {
     Log::Shutdown();
 }
 
-void BallanceTAS::OnModifyConfig(const char *category, const char *key, IProperty *prop) {
+void BallanceTAS::OnModifyConfig(const BML::Mod::Context &, const BML::Mod::ConfigEvent &event) {
+    if (event.ModId != "BallanceTAS") return;
+    const auto category = event.Category;
+    const auto key = event.Key;
     // Notify ConfigService (publishes ConfigChangedEvent on the EventBus).
-    m_ConfigService.OnPropertyChanged(category, key, prop);
+    m_ConfigService.OnPropertyChanged(event);
 
     // Handle enable/disable toggle directly since it controls initialization lifecycle.
     if (std::string_view(category) == "TAS" && std::string_view(key) == "Enable") {
@@ -162,32 +156,38 @@ void BallanceTAS::OnModifyConfig(const char *category, const char *key, IPropert
     }
 }
 
-void BallanceTAS::OnLoadObject(const char *filename, CKBOOL isMap, const char *masterName, CK_CLASSID filterClass,
-                               CKBOOL addToScene, CKBOOL reuseMeshes, CKBOOL reuseMaterials, CKBOOL dynamic,
-                               XObjectArray *objArray, CKObject *masterObj) {
+void BallanceTAS::OnLoadObject(const BML::Mod::Context &context, const BML::Mod::LoadObjectEvent &event) {
+    std::string filename(event.Filename);
+    std::replace(filename.begin(), filename.end(), '\\', '/');
     if (m_Initialized && m_Engine) {
-        if (!strcmp(filename, "3D Entities\\Gameplay.nmo")) {
+        if (filename.ends_with("3D Entities/Gameplay.nmo")) {
             m_Engine->GetGameInterface()->AcquireGameplayInfo();
         }
 
-        if (isMap) {
+        if (event.IsMap) {
             std::string mapName = filename;
-            mapName = mapName.substr(mapName.find_last_of('\\') + 1);
+            mapName = mapName.substr(mapName.find_last_of('/') + 1);
             mapName = mapName.substr(0, mapName.find_last_of('.'));
             m_Engine->GetGameInterface()->SetMapName(mapName);
         }
     }
 
-    if (!strcmp(filename, "3D Entities\\Menu.nmo")) {
-        m_Level01 = m_BML->Get2dEntityByName("M_Start_But_01");
-        CKBehavior *menuStart = m_BML->GetScriptByName("Menu_Start");
-        m_ExitStart = ScriptHelper::FindFirstBB(menuStart, "Exit");
-        CKBehavior *menuMain = m_BML->GetScriptByName("Menu_Main");
-        m_ExitMain = ScriptHelper::FindFirstBB(menuMain, "Exit", false, 1, 0);
+    if (filename.ends_with("3D Entities/Menu.nmo")) {
+        m_Level01 = {};
+        m_ExitStart = {};
+        auto *button = BML::Engine::FindObjectByName<CK2dEntity>(*m_CKContext, "M_Start_But_01");
+        auto *menu = BML::Engine::FindObjectByName<CKBehavior>(*m_CKContext, "Menu_Start");
+        if (auto ref = BML::Engine::ReferenceObject(context, button))
+            m_Level01 = ref.Value();
+        if (auto ref = BML::Engine::ReferenceObject(context, ScriptHelper::FindFirstBB(menu, "Exit")))
+            m_ExitStart = ref.Value();
     }
 }
 
-void BallanceTAS::OnLoadScript(const char *filename, CKBehavior *script) {
+void BallanceTAS::OnLoadScript(const BML::Mod::Context &context, const BML::Mod::LoadScriptEvent &event) {
+    auto borrowed = BML::Engine::BorrowObject<CKBehavior>(context, event.Script);
+    if (!borrowed) return;
+    auto *script = borrowed.Value();
     m_ExplosionPolicy.Register(script);
     if (m_Initialized && m_Engine) {
         if (!strcmp(script->GetName(), "Gameplay_Ingame")) {
@@ -210,7 +210,7 @@ bool BallanceTAS::InitializeGameHooks() {
 
     Log::Info("Enabling game hooks...");
 
-    CKContext *context = GetBML()->GetCKContext();
+    CKContext *context = m_CKContext;
     if (!context) {
         Log::Error("Could not get CKContext to find managers.");
         return false;
@@ -412,7 +412,7 @@ bool BallanceTAS::Initialize() {
 }
 
 void BallanceTAS::Shutdown() {
-    m_ExplosionPolicy.Apply(m_BML->GetCKContext(), false);
+    m_ExplosionPolicy.Apply(m_CKContext, false);
     if (!m_Initialized) return;
 
     Log::Info("Shutting down BallanceTAS framework...");
@@ -448,7 +448,9 @@ void BallanceTAS::Shutdown() {
 }
 
 void BallanceTAS::OnMenuStart() {
-    if (m_Level01 && m_Level01->IsVisible()) {
+    auto button = BML::Engine::BorrowObject<CK2dEntity>(m_Context, m_Level01);
+    auto exit = BML::Engine::BorrowObject<CKBehavior>(m_Context, m_ExitStart);
+    if (button && exit && button.Value()->IsVisible() && !m_GameInterface->IsIngame()) {
         const ImVec2 &vpSize = ImGui::GetMainViewport()->Size;
         ImGui::SetNextWindowPos(ImVec2(vpSize.x * 0.61f, vpSize.y * 0.88f));
 
@@ -465,9 +467,9 @@ void BallanceTAS::OnMenuStart() {
                                                  ImGuiWindowFlags_NoSavedSettings;
 
         if (ImGui::Begin("Button_TAS", nullptr, ButtonFlags)) {
-            if (Bui::SmallButton("TAS")) {
-                m_ExitStart->ActivateInput(0);
-                m_ExitStart->Activate();
+            if (Bui::SmallButton(m_Context, "TAS")) {
+                exit.Value()->ActivateInput(0);
+                exit.Value()->Activate();
                 if (m_UIManager) {
                     m_UIManager->ToggleTASMenu();
                 }
@@ -480,13 +482,14 @@ void BallanceTAS::OnMenuStart() {
     }
 }
 
-void BallanceTAS::OnProcess() {
+void BallanceTAS::OnProcess(const BML::Mod::Context &context) {
+    Bui::ImGuiContextScope imguiScope(context);
     if (m_Initialized && m_Engine && m_UIManager) {
         const bool tasActive = m_Engine->IsPlaying() || m_Engine->IsPendingPlay() ||
             m_Engine->IsRecording() || m_Engine->IsPendingRecord() ||
             m_Engine->IsTranslating() || m_Engine->IsPendingTranslate() ||
             (m_Engine->IsPaused() && m_Engine->GetPlaybackType() != PlaybackType::None);
-        m_ExplosionPolicy.Apply(m_BML->GetCKContext(), tasActive);
+        m_ExplosionPolicy.Apply(m_CKContext, tasActive);
         OnMenuStart();
         m_Engine->TickLevelReload();
 
@@ -515,7 +518,7 @@ void BallanceTAS::OnProcess() {
     }
 
     if (m_SkipRenderingCount != 0) {
-        m_BML->SkipRenderForNextTick();
+        (void)BML::UI::SkipNextRender(m_Context);
         --m_SkipRenderingCount;
     }
 }
@@ -527,7 +530,7 @@ void BallanceTAS::SkipRenderingToConfiguredFrame() {
     }
     auto *playback = m_Engine->GetServiceProvider().Resolve<PlaybackService>();
     if (playback && playback->GetCurrentTick() < static_cast<size_t>(target)) {
-        m_BML->SkipRenderForNextTick();
+        (void)BML::UI::SkipNextRender(m_Context);
     }
 }
 
@@ -589,27 +592,28 @@ void BallanceTAS::SkipRenderingForTicks(size_t ticks) {
 
 // --- Event Forwarding Implementations ---
 
-void BallanceTAS::OnPreStartMenu() {
+void BallanceTAS::OnPreStartMenu(const BML::Mod::Context &) {
     PublishEngineEvent(this, PreStartMenuEvent{});
 }
 
-void BallanceTAS::OnPostStartMenu() {
+void BallanceTAS::OnPostStartMenu(const BML::Mod::Context &) {
     PublishEngineEvent(this, PostStartMenuEvent{});
 }
 
-void BallanceTAS::OnExitGame() {
-    m_Level01 = nullptr;
+void BallanceTAS::OnExitGame(const BML::Mod::Context &) {
+    m_Level01 = {};
+    m_ExitStart = {};
     if (m_EventBus) {
         m_EventBus->Publish(ExitGameEvent{});
     }
 }
 
-void BallanceTAS::OnPreLoadLevel() {
+void BallanceTAS::OnPreLoadLevel(const BML::Mod::Context &) {
     if (m_GameInterface) {
         m_GameInterface->StopLeftoverBallNavigation();
     }
     if (m_Initialized && m_Engine && !m_Engine->IsShuttingDown()) {
-        m_ExplosionPolicy.Apply(m_BML->GetCKContext(), m_Engine->LevelLoadRunsTAS());
+        m_ExplosionPolicy.Apply(m_CKContext, m_Engine->LevelLoadRunsTAS());
         m_Engine->GetGameInterface()->SetLevelCompleted(false);
         if (m_Engine->LevelLoadRunsTAS()) {
             // Before the level's own loading scripts start, so a TAS level load takes the
@@ -623,17 +627,17 @@ void BallanceTAS::OnPreLoadLevel() {
 
 // Macro for trivial BML callback -> EventBus forwarding
 #define FORWARD_SIMPLE_EVENT(BmlCallback, EventType) \
-    void BallanceTAS::BmlCallback() { PublishEngineEvent(this, EventType{}); }
+    void BallanceTAS::BmlCallback(const BML::Mod::Context &) { PublishEngineEvent(this, EventType{}); }
 
 FORWARD_SIMPLE_EVENT(OnPostLoadLevel,   PostLoadLevelEvent)
-void BallanceTAS::OnStartLevel() {
+void BallanceTAS::OnStartLevel(const BML::Mod::Context &) {
     PublishEngineEvent(this, StartLevelEvent{});
     if (m_Initialized && m_Engine && !m_Engine->IsShuttingDown()) {
         m_Engine->OnLevelStartedForReload();
     }
 }
 
-void BallanceTAS::OnPreResetLevel() {
+void BallanceTAS::OnPreResetLevel(const BML::Mod::Context &) {
     if (m_Initialized && m_Engine && !m_Engine->IsShuttingDown()) {
         m_Engine->GetGameInterface()->SetLevelCompleted(false);
         PublishEngineEvent(this, PreResetLevelEvent{});
@@ -646,7 +650,7 @@ FORWARD_SIMPLE_EVENT(OnPostResetLevel,  PostResetLevelEvent)
 FORWARD_SIMPLE_EVENT(OnPauseLevel,      PauseLevelEvent)
 FORWARD_SIMPLE_EVENT(OnUnpauseLevel,    UnpauseLevelEvent)
 
-void BallanceTAS::OnPreExitLevel() {
+void BallanceTAS::OnPreExitLevel(const BML::Mod::Context &) {
     if (m_GameInterface) {
         m_GameInterface->TurnOffNavigation(m_BallNavActive, m_CamNavActive);
     }
@@ -664,22 +668,22 @@ FORWARD_SIMPLE_EVENT(OnPreEndLevel,     PreEndLevelEvent)
 FORWARD_SIMPLE_EVENT(OnPostEndLevel,    PostEndLevelEvent)
 FORWARD_SIMPLE_EVENT(OnCounterActive,   CounterActiveEvent)
 FORWARD_SIMPLE_EVENT(OnCounterInactive, CounterInactiveEvent)
-void BallanceTAS::OnBallNavActive() {
+void BallanceTAS::OnBallNavActive(const BML::Mod::Context &) {
     m_BallNavActive = true;
     PublishEngineEvent(this, BallNavActiveEvent{});
 }
 
-void BallanceTAS::OnBallNavInactive() {
+void BallanceTAS::OnBallNavInactive(const BML::Mod::Context &) {
     m_BallNavActive = false;
     PublishEngineEvent(this, BallNavInactiveEvent{});
 }
 
-void BallanceTAS::OnCamNavActive() {
+void BallanceTAS::OnCamNavActive(const BML::Mod::Context &) {
     m_CamNavActive = true;
     PublishEngineEvent(this, CamNavActiveEvent{});
 }
 
-void BallanceTAS::OnCamNavInactive() {
+void BallanceTAS::OnCamNavInactive(const BML::Mod::Context &) {
     m_CamNavActive = false;
     PublishEngineEvent(this, CamNavInactiveEvent{});
 }
@@ -689,7 +693,7 @@ FORWARD_SIMPLE_EVENT(OnGameOver,        GameOverEvent)
 
 #undef FORWARD_SIMPLE_EVENT
 
-void BallanceTAS::OnPreCheckpointReached() {
+void BallanceTAS::OnPreCheckpointReached(const BML::Mod::Context &) {
     if (m_Initialized && m_Engine && !m_Engine->IsShuttingDown()) {
         int sector = -1;
         if (m_Engine->GetGameInterface()) {
@@ -699,7 +703,7 @@ void BallanceTAS::OnPreCheckpointReached() {
     }
 }
 
-void BallanceTAS::OnPostCheckpointReached() {
+void BallanceTAS::OnPostCheckpointReached(const BML::Mod::Context &) {
     if (m_Initialized && m_Engine && !m_Engine->IsShuttingDown()) {
         int sector = -1;
         if (m_Engine->GetGameInterface()) {
@@ -709,7 +713,7 @@ void BallanceTAS::OnPostCheckpointReached() {
     }
 }
 
-void BallanceTAS::OnLevelFinish() {
+void BallanceTAS::OnLevelFinish(const BML::Mod::Context &) {
     if (m_Initialized && m_Engine && !m_Engine->IsShuttingDown()) {
         m_Engine->GetGameInterface()->SetLevelCompleted(true);
         PublishEngineEvent(this, LevelFinishEvent{});
@@ -719,7 +723,7 @@ void BallanceTAS::OnLevelFinish() {
     }
 }
 
-void BallanceTAS::OnExtraPoint() {
+void BallanceTAS::OnExtraPoint(const BML::Mod::Context &) {
     if (m_Initialized && m_Engine && !m_Engine->IsShuttingDown()) {
         int points = 0;
         if (m_Engine->GetGameInterface()) {
@@ -729,7 +733,7 @@ void BallanceTAS::OnExtraPoint() {
     }
 }
 
-void BallanceTAS::OnPreSubLife() {
+void BallanceTAS::OnPreSubLife(const BML::Mod::Context &) {
     if (m_Initialized && m_Engine && !m_Engine->IsShuttingDown()) {
         int lifeCount = 0;
         if (m_Engine->GetGameInterface()) {
@@ -739,7 +743,7 @@ void BallanceTAS::OnPreSubLife() {
     }
 }
 
-void BallanceTAS::OnPostSubLife() {
+void BallanceTAS::OnPostSubLife(const BML::Mod::Context &) {
     if (m_Initialized && m_Engine && !m_Engine->IsShuttingDown()) {
         int lifeCount = 0;
         if (m_Engine->GetGameInterface()) {
@@ -749,7 +753,7 @@ void BallanceTAS::OnPostSubLife() {
     }
 }
 
-void BallanceTAS::OnPreLifeUp() {
+void BallanceTAS::OnPreLifeUp(const BML::Mod::Context &) {
     if (m_Initialized && m_Engine && !m_Engine->IsShuttingDown()) {
         int lifeCount = 0;
         if (m_Engine->GetGameInterface()) {
@@ -759,7 +763,7 @@ void BallanceTAS::OnPreLifeUp() {
     }
 }
 
-void BallanceTAS::OnPostLifeUp() {
+void BallanceTAS::OnPostLifeUp(const BML::Mod::Context &) {
     if (m_Initialized && m_Engine && !m_Engine->IsShuttingDown()) {
         int lifeCount = 0;
         if (m_Engine->GetGameInterface()) {

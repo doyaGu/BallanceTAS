@@ -1,6 +1,10 @@
 #include "GameInterface.h"
 
+#include <BML/Bui.hpp>
+#include <BML/Gameplay.h>
 #include <BML/ScriptHelper.h>
+#include <BML/Speedrun.h>
+#include <BML/UI.h>
 
 #include <algorithm>
 #include <cctype>
@@ -42,17 +46,13 @@ GameInterface::GameInterface(BallanceTAS *mod) : m_Mod(mod) {
         throw std::runtime_error("GameInterface requires a valid BallanceTAS instance.");
     }
 
-    m_BML = m_Mod->GetBML();
-    if (!m_BML) {
-        throw std::runtime_error("GameInterface requires a valid IBML instance.");
-    }
-
-    m_CKContext = m_BML->GetCKContext();
+    m_Context = m_Mod->GetModContext();
+    m_CKContext = m_Mod->GetCKContext();
     if (!m_CKContext) {
         throw std::runtime_error("GameInterface requires a valid CKContext instance.");
     }
 
-    m_RenderContext = m_BML->GetRenderContext();
+    m_RenderContext = m_CKContext->GetPlayerRenderContext();
     if (!m_RenderContext) {
         throw std::runtime_error("GameInterface requires a valid CKRenderContext instance.");
     }
@@ -62,7 +62,7 @@ GameInterface::GameInterface(BallanceTAS *mod) : m_Mod(mod) {
         throw std::runtime_error("GameInterface requires a valid CKTimeManager instance.");
     }
 
-    m_InputManager = m_BML->GetInputManager();
+    m_InputManager = static_cast<CKInputManager *>(m_CKContext->GetManagerByGuid(INPUT_MANAGER_GUID));
     if (!m_InputManager) {
         throw std::runtime_error("GameInterface requires a valid CKInputManager instance.");
     }
@@ -87,17 +87,18 @@ UIManager *GameInterface::GetUIManager() const {
 
 void GameInterface::AcquireGameplayInfo() {
     // 3D Entities\Gameplay.nmo
-    m_CurrentLevel = m_BML->GetArrayByName("CurrentLevel");
-    m_Energy = m_BML->GetArrayByName("Energy");
-    m_CheckPoints = m_BML->GetArrayByName("Checkpoints");
-    m_IngameParam = m_BML->GetArrayByName("IngameParameter");
-    CKBehavior *events = m_BML->GetScriptByName("Gameplay_Events");
-    CKBehavior *id = ScriptHelper::FindNextBB(events, events->GetInput(0));
-    m_CurrentSector = id->GetOutputParameter(0)->GetDestination(0);
+    m_CurrentLevel = BML::Engine::FindObjectByName<CKDataArray>(*m_CKContext, "CurrentLevel");
+    m_Energy = BML::Engine::FindObjectByName<CKDataArray>(*m_CKContext, "Energy");
+    m_CheckPoints = BML::Engine::FindObjectByName<CKDataArray>(*m_CKContext, "Checkpoints");
+    m_IngameParam = BML::Engine::FindObjectByName<CKDataArray>(*m_CKContext, "IngameParameter");
+    CKBehavior *events = BML::Engine::FindObjectByName<CKBehavior>(*m_CKContext, "Gameplay_Events");
+    CKBehavior *id = events ? ScriptHelper::FindNextBB(events, events->GetInput(0)) : nullptr;
+    auto *sector = id ? id->GetOutputParameter(0) : nullptr;
+    m_CurrentSector = sector ? sector->GetDestination(0) : nullptr;
 }
 
 void GameInterface::AcquireKeyBindings() {
-    m_Keyboard = m_BML->GetArrayByName("Keyboard");
+    m_Keyboard = BML::Engine::FindObjectByName<CKDataArray>(*m_CKContext, "Keyboard");
 }
 
 // ========================================
@@ -193,7 +194,7 @@ static void DeactivateGraph(CKBehavior *behavior) {
 // arrives, so do what the message would: forget "on" and switch the keys off (their forces
 // went away with the old ball).
 void GameInterface::StopLeftoverBallNavigation() {
-    CKBehavior *ingame = m_BML->GetScriptByName("Gameplay_Ingame");
+    CKBehavior *ingame = BML::Engine::FindObjectByName<CKBehavior>(*m_CKContext, "Gameplay_Ingame");
     if (!ingame) {
         return;
     }
@@ -319,7 +320,7 @@ CKCamera *GameInterface::GetActiveCamera() const {
 }
 
 CK3dEntity *GameInterface::GetObjectByName(const std::string &name) const {
-    return m_BML->Get3dEntityByName(name.c_str());
+    return BML::Engine::FindObjectByName<CK3dEntity>(*m_CKContext, name.c_str());
 }
 
 CK3dEntity *GameInterface::GetObjectByID(int id) const {
@@ -486,15 +487,18 @@ XObjectArray GameInterface::GetFloors(CK3dEntity *ent, float zoom, float maxHeig
 // ========================================
 
 bool GameInterface::IsIngame() const {
-    return m_BML->IsIngame();
+    BML::Gameplay::State state{sizeof(state)};
+    return BML::Gameplay::ReadState(state) == BML_OK && state.Ingame;
 }
 
 bool GameInterface::IsPaused() const {
-    return m_BML->IsPaused();
+    BML::Gameplay::State state{sizeof(state)};
+    return BML::Gameplay::ReadState(state) == BML_OK && state.Paused;
 }
 
 bool GameInterface::IsPlaying() const {
-    return m_BML->IsPlaying();
+    BML::Gameplay::State state{sizeof(state)};
+    return BML::Gameplay::ReadState(state) == BML_OK && state.Playing;
 }
 
 int GameInterface::GetCurrentLevel() const {
@@ -561,7 +565,8 @@ float GameInterface::GetSRScore() const {
         return *m_SRScoreOverride;
     }
 
-    return m_BML->GetSRScore();
+    BML::Speedrun::TimerState state{};
+    return BML::Speedrun::ReadTimerState(state) == BML_OK ? state.ElapsedTime : 0.0f;
 }
 
 bool GameInterface::SetSRScore(float score) {
@@ -575,7 +580,8 @@ int GameInterface::GetHSScore() const {
         return *m_HSScoreOverride;
     }
 
-    return m_BML->GetHSScore();
+    int score = 0;
+    return BML::Gameplay::ReadHighScore(score) == BML_OK ? score : 0;
 }
 
 bool GameInterface::SetHSScore(int score) {
@@ -595,7 +601,7 @@ void GameInterface::SetUIMode(UIMode mode) {
 }
 
 void GameInterface::PrintMessage(const char *message) const {
-    m_BML->SendIngameMessage(message);
+    (void)BML::UI::AddMessage(message);
 }
 
 void GameInterface::SkipRenderForTicks(size_t ticks) {
@@ -606,13 +612,14 @@ namespace {
     struct MenuScreen {
         const char *script;
         const char *name;
+        bool requiresLevel = false;
     };
 
     // Overlays first, so the screen the player actually sees wins.
     constexpr MenuScreen kMenuScreens[] = {
         {"Menu_YesNo", "yesno"},
         {"Menu_HighscoreEntry", "highscore_entry"},
-        {"Menu_Pause", "pause"},
+        {"Menu_Pause", "pause", true},
         {"Menu_Dead", "dead"},
         {"Menu_End", "end"},
         {"Menu_Score", "score"},
@@ -629,8 +636,11 @@ namespace {
 }
 
 std::string GameInterface::GetActiveMenu() const {
+    const bool inLevel = IsIngame();
     for (const auto &screen : kMenuScreens) {
-        CKBehavior *script = m_BML->GetScriptByName(screen.script);
+        // Exit may leave a level menu's Behavior active after the front end has taken over.
+        if (screen.requiresLevel && !inLevel) continue;
+        CKBehavior *script = BML::Engine::FindObjectByName<CKBehavior>(*m_CKContext, screen.script);
         if (script && script->IsActive()) {
             return screen.name;
         }
@@ -763,7 +773,7 @@ bool GameInterface::ClickMenuButton(const std::string &buttonName, std::string &
         return false;
     }
     const std::string button = Lowered(buttonName);
-    CKBehavior *script = m_BML->GetScriptByName(MenuScriptName(screen));
+    CKBehavior *script = BML::Engine::FindObjectByName<CKBehavior>(*m_CKContext, MenuScriptName(screen));
     if (!script) {
         error = "the '" + screen + "' menu script was not found";
         return false;
@@ -840,20 +850,20 @@ bool GameInterface::LoadLevel(int level, std::string &error) {
     const std::string menu = GetActiveMenu();
     CKBehavior *exitMenu = nullptr;
     if (menu == "start") {
-        exitMenu = ScriptHelper::FindFirstBB(m_BML->GetScriptByName("Menu_Start"), "Exit");
+        exitMenu = ScriptHelper::FindFirstBB(BML::Engine::FindObjectByName<CKBehavior>(*m_CKContext, "Menu_Start"), "Exit");
     } else if (menu == "main") {
-        exitMenu = ScriptHelper::FindFirstBB(m_BML->GetScriptByName("Menu_Main"), "Exit", false, 1, 0);
+        exitMenu = ScriptHelper::FindFirstBB(BML::Engine::FindObjectByName<CKBehavior>(*m_CKContext, "Menu_Main"), "Exit", false, 1, 0);
     } else if (menu == "zone") {
         // The Twilight Zone screen deactivates itself after its pick instead of using an Exit graph.
-        exitMenu = m_BML->GetScriptByName("Menu_Zone");
+        exitMenu = BML::Engine::FindObjectByName<CKBehavior>(*m_CKContext, "Menu_Zone");
     } else {
         error = menu.empty() ? "no menu is active" : "close the '" + menu + "' menu first";
         return false;
     }
 
-    CKDataArray *currentLevel = m_CurrentLevel ? m_CurrentLevel : m_BML->GetArrayByName("CurrentLevel");
+    CKDataArray *currentLevel = m_CurrentLevel ? m_CurrentLevel : BML::Engine::FindObjectByName<CKDataArray>(*m_CKContext, "CurrentLevel");
     CKLevel *scene = m_CKContext->GetCurrentLevel();
-    CKGroup *allSound = m_BML->GetGroupByName("All_Sound");
+    CKGroup *allSound = BML::Engine::FindObjectByName<CKGroup>(*m_CKContext, "All_Sound");
     CKMessageManager *messages = m_CKContext->GetMessageManager();
     if (!exitMenu || !currentLevel || !scene || !allSound || !messages) {
         error = "the menu scene is incomplete";
@@ -866,7 +876,7 @@ bool GameInterface::LoadLevel(int level, std::string &error) {
 
     messages->SendMessageSingle(messages->AddMessageType((CKSTRING) "Load Level"), scene);
     messages->SendMessageSingle(messages->AddMessageType((CKSTRING) "Menu_Load"), allSound);
-    if (CK2dEntity *blackScreen = m_BML->Get2dEntityByName("M_BlackScreen")) {
+    if (CK2dEntity *blackScreen = BML::Engine::FindObjectByName<CK2dEntity>(*m_CKContext, "M_BlackScreen")) {
         blackScreen->Show(CKHIDE);
     }
     if (menu == "zone") {
@@ -880,7 +890,7 @@ bool GameInterface::LoadLevel(int level, std::string &error) {
 }
 
 bool GameInterface::ReadGameFlowMessage(int pin, CKMessageType &type, std::string &error) const {
-    CKBehavior *handler = m_BML->GetScriptByName("Event_handler");
+    CKBehavior *handler = BML::Engine::FindObjectByName<CKBehavior>(*m_CKContext, "Event_handler");
     CKBehavior *dispatch = handler
         ? ScriptHelper::FindFirstBB(handler, "Switch On Message", false, 2, 11, 11, 0)
         : nullptr;
@@ -898,7 +908,7 @@ bool GameInterface::ReadGameFlowMessage(int pin, CKMessageType &type, std::strin
 }
 
 void GameInterface::ExitMenuScript(const char *scriptName) {
-    CKBehavior *script = m_BML->GetScriptByName(scriptName);
+    CKBehavior *script = BML::Engine::FindObjectByName<CKBehavior>(*m_CKContext, scriptName);
     if (!script || !script->IsActive()) {
         return;
     }
@@ -911,7 +921,7 @@ void GameInterface::ExitMenuScript(const char *scriptName) {
 void GameInterface::DispatchGameFlowMessage(CKMessageType type, bool toBalls, bool ballsFirst) {
     CKMessageManager *messages = m_CKContext->GetMessageManager();
     CKLevel *scene = m_CKContext->GetCurrentLevel();
-    CKGroup *allBalls = toBalls ? m_BML->GetGroupByName("All_Balls") : nullptr;
+    CKGroup *allBalls = toBalls ? BML::Engine::FindObjectByName<CKGroup>(*m_CKContext, "All_Balls") : nullptr;
     if (!messages || !scene || (toBalls && !allBalls)) {
         Log::Error("Game event could not be delivered: the level scene is incomplete.");
         return;
@@ -959,7 +969,7 @@ bool GameInterface::SendGameFlowEvent(GameFlowEvent event, std::string &error) {
     if (!ReadGameFlowMessage(static_cast<int>(GameFlowEvent::PauseLevel), pauseType, error)) {
         return false;
     }
-    if (!m_BML->GetGroupByName("All_Balls")) {
+    if (!BML::Engine::FindObjectByName<CKGroup>(*m_CKContext, "All_Balls")) {
         error = "the All_Balls group was not found";
         return false;
     }
@@ -968,12 +978,12 @@ bool GameInterface::SendGameFlowEvent(GameFlowEvent event, std::string &error) {
     auto leaveMenuAndSend = [this, type, ballsFirst]() {
         ExitMenuScript("Menu_Pause");
         // The pause menu's YesNo step waits 2 frames before sending.
-        m_BML->AddTimer(static_cast<CKDWORD>(2), [this, type, ballsFirst]() {
+        AddTimer(2, [this, type, ballsFirst]() {
             DispatchGameFlowMessage(type, true, ballsFirst);
         });
     };
 
-    CKBehavior *pauseMenu = m_BML->GetScriptByName("Menu_Pause");
+    CKBehavior *pauseMenu = BML::Engine::FindObjectByName<CKBehavior>(*m_CKContext, "Menu_Pause");
     if (pauseMenu && pauseMenu->IsActive()) {
         leaveMenuAndSend();
     } else {
@@ -981,29 +991,29 @@ bool GameInterface::SendGameFlowEvent(GameFlowEvent event, std::string &error) {
             Log::Info("Pausing the level before the game event.");
             messages->SendMessageSingle(pauseType, m_CKContext->GetCurrentLevel());
         }
-        m_BML->AddTimer(static_cast<CKDWORD>(2), leaveMenuAndSend);
+        AddTimer(2, leaveMenuAndSend);
     }
     return true;
 }
 
-void GameInterface::OnCloseMenu() {
-    CKBehavior *beh = m_BML->GetScriptByName("Menu_Start");
-    if (beh) {
-        m_CKContext->GetCurrentScene()->Activate(beh, true);
-    }
-
-    m_BML->AddTimerLoop(1ul, [this] {
-        if (m_InputManager->oIsKeyDown(CKKEY_ESCAPE) || m_InputManager->oIsKeyDown(CKKEY_RETURN))
-            return true;
-        m_InputManager->Unblock(CK_INPUT_DEVICE_KEYBOARD);
-        return false;
-    });
+void GameInterface::OnOpenMenu() {
+    Bui::BlockKeyboardInput(m_Context);
 }
 
-// ========================================
-// Utilities
-// ========================================
+void GameInterface::OnCloseMenu() {
+    if (IsIngame()) {
+        Bui::UnblockKeyboardAfterRelease(m_Context);
+    } else {
+        Bui::TransitionToScriptAndUnblock(m_Context, "Menu_Start");
+    }
+}
 
 void GameInterface::AddTimer(size_t tick, const std::function<void()> &callback) {
-    m_BML->AddTimer(static_cast<CKDWORD>(tick), callback);
+    std::erase_if(m_Timers, [](const auto &timer) { return !timer.IsValid(); });
+    auto timer = m_Context.Timers().SetTimeoutTicks(tick, callback);
+    if (timer) {
+        m_Timers.push_back(timer.Take());
+    } else {
+        Log::Error("Failed to schedule the game callback (BML error %d).", timer.Code());
+    }
 }

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.14)
+cmake_minimum_required(VERSION 3.25)
 
 project(BallanceTAS
         VERSION 2.0.0
@@ -76,8 +76,12 @@ endif()
 #  SDK dependencies — only required when building the full mod
 # ---------------------------------------------------------------------------
 if(BUILD_MOD)
+    find_package(BML 0.4 CONFIG REQUIRED)
+    if (NOT BML_RUNTIME STREQUAL "virtools" OR NOT BML_TARGET_ARCH STREQUAL "x86" OR
+        NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+        message(FATAL_ERROR "BallanceTAS requires the BML+ Virtools x86 SDK and a Win32 build")
+    endif ()
     find_package(VirtoolsSDK REQUIRED)
-    find_package(BML REQUIRED)
 endif()
 
 add_subdirectory(deps)

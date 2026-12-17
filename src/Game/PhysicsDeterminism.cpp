@@ -11,37 +11,15 @@ namespace {
     constexpr unsigned int kFpuMask = _MCW_PC | _MCW_RC;
     constexpr uint32_t kMaxLoggedChanges = 20;
 
-    bool g_Monitoring = false;
-    bool g_HasLastSeen = false;
-    unsigned int g_LastSeen = 0;
+    bool g_SimulationActive = false;
     uint32_t g_Changes = 0;
-
-    unsigned int ReadX87Control() {
-        unsigned int x87 = 0;
-        __control87_2(0, 0, &x87, nullptr);
-        return x87 & kFpuMask;
-    }
 
     class IpionPostProcessHook : public CKBaseManager {
     public:
         using MethodType = decltype(&CKBaseManager::PostProcess);
 
         CKERROR Detour() {
-            if (g_Monitoring) {
-                const unsigned int current = ReadX87Control();
-                if (!g_HasLastSeen) {
-                    g_LastSeen = current;
-                    g_HasLastSeen = true;
-                    Log::Info("Physics FPU control word at TAS start: 0x%X", current);
-                } else if (current != g_LastSeen) {
-                    ++g_Changes;
-                    if (g_Changes <= kMaxLoggedChanges) {
-                        Log::Warn("Physics FPU control word changed 0x%X -> 0x%X before physics step.",
-                                  g_LastSeen, current);
-                    }
-                    g_LastSeen = current;
-                }
-            }
+            PhysicsDeterminism::EnsureSimulationPrecision();
             return s_Hook.InvokeMethodOriginal(this);
         }
 
@@ -52,7 +30,7 @@ namespace {
 }
 
 namespace PhysicsDeterminism {
-    bool EnableFpuMonitor(CKBaseManager *ipionManager) {
+    bool EnableSimulationPrecisionHook(CKBaseManager *ipionManager) {
         if (!ipionManager) return false;
         if (IpionPostProcessHook::s_Hook.GetOriginal()) return true;
 
@@ -63,19 +41,35 @@ namespace PhysicsDeterminism {
         return IpionPostProcessHook::s_Hook.Enable(postProcess, &IpionPostProcessHook::Detour);
     }
 
-    void DisableFpuMonitor() {
+    void DisableSimulationPrecisionHook() {
         IpionPostProcessHook::s_Hook.Disable();
-        g_Monitoring = false;
+        g_SimulationActive = false;
     }
 
-    void SetFpuMonitoring(bool enabled) {
-        if (g_Monitoring && !enabled) {
+    void EnsureSimulationPrecision() {
+        if (!g_SimulationActive) return;
+
+        // Window and device events can leave the game thread in single precision.
+        // Only change x87 precision and rounding, leaving SSE and exception masks intact.
+        constexpr unsigned int simulationMode = _PC_64 | _RC_NEAR;
+        unsigned int x87 = 0;
+        __control87_2(0, 0, &x87, nullptr);
+        if ((x87 & kFpuMask) == simulationMode) return;
+
+        const unsigned int previous = x87 & kFpuMask;
+        __control87_2(simulationMode, kFpuMask, &x87, nullptr);
+        if (++g_Changes <= kMaxLoggedChanges) {
+            Log::Warn("Restored TAS x87 precision and rounding from 0x%X.", previous);
+        }
+    }
+
+    void SetSimulationPrecisionActive(bool enabled) {
+        if (g_SimulationActive && !enabled) {
             if (g_Changes > 0) {
-                Log::Info("Physics FPU control word changed %u time(s) during the TAS.", g_Changes);
+                Log::Info("Restored x87 precision and rounding %u time(s) during the TAS.", g_Changes);
             }
-            g_HasLastSeen = false;
             g_Changes = 0;
         }
-        g_Monitoring = enabled;
+        g_SimulationActive = enabled;
     }
 }

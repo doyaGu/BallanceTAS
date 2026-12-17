@@ -243,11 +243,11 @@ bool BallanceTAS::InitializeGameHooks() {
         }
 
         auto *ipionManager = context->GetManagerByGuid(CKGUID(0x6bed328b, 0x141f5148));
-        if (!ipionManager || !PhysicsDeterminism::EnableFpuMonitor(ipionManager)) {
-            // Not fatal: only diagnostics are lost.
-            Log::Warn("Failed to enable physics FPU monitor.");
+        if (!ipionManager || !PhysicsDeterminism::EnableSimulationPrecisionHook(ipionManager)) {
+            // The time manager still enforces precision before scripts run.
+            Log::Warn("Failed to enable simulation precision hook.");
         } else {
-            Log::Info("Physics FPU monitor enabled.");
+            Log::Info("Simulation precision hook enabled.");
         }
     } catch (const std::exception &e) {
         Log::Error("Exception enabling hooks: %s", e.what());
@@ -301,7 +301,7 @@ void BallanceTAS::DisableGameHooks() {
         if (m_HookManager) {
             m_HookManager->DisableAll();
         }
-        PhysicsDeterminism::DisableFpuMonitor();
+        PhysicsDeterminism::DisableSimulationPrecisionHook();
 
         Log::Info("Game hooks disabled.");
     } catch (const std::exception &e) {
@@ -491,7 +491,7 @@ void BallanceTAS::OnProcess() {
         m_Engine->TickLevelReload();
 
         m_Engine->IncrementCurrentTick();
-        PhysicsDeterminism::SetFpuMonitoring(tasActive);
+        PhysicsDeterminism::SetSimulationPrecisionActive(tasActive && m_GameInterface->IsIngame());
         if (!m_Engine->DrivesScriptContexts()) {
             if (auto *contexts = m_Engine->GetServiceProvider().Resolve<ScriptContextManager>()) {
                 contexts->TickAll();

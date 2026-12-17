@@ -399,7 +399,12 @@ void PlaybackService::InstallRecordCallbacks() {
             }
 
             if (m_RecordPlayer->IsPlaying()) {
-                m_RecordPlayer->Tick(m_CurrentTick, im->GetKeyboardState());
+                // Recorded frames own the keyboard, including menu keys absent from the file.
+                auto *keyboard = im->GetKeyboardState();
+                if (keyboard) {
+                    memset(keyboard, KS_IDLE, 256);
+                }
+                m_RecordPlayer->Tick(m_CurrentTick, keyboard);
                 ++m_CurrentTick;
             }
 

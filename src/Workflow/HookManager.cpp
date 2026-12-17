@@ -1,6 +1,5 @@
 #include "HookManager.h"
 #include "TASHook.h"
-#include "PhysicsDeterminism.h"
 
 // ---------------------------------------------------------------------------
 // ScopedCallback
@@ -33,7 +32,6 @@ bool HookManager::EnableTimeManagerHook(CKBaseManager *timeManager) {
 
     // Install master dispatchers — these iterate our managed callback maps.
     CKTimeManagerHook::AddPreCallback([this](CKTimeManager *man) {
-        PhysicsDeterminism::EnsureSimulationPrecision();
         m_Dispatching = true;
         for (auto &[id, cb] : m_PreTickCallbacks) {
             cb(man);
